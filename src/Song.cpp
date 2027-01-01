@@ -17,8 +17,8 @@ juce::String tempoName (double secondsPerBeat)
     const auto bpm = std::round (600.0 / secondsPerBeat) / 10.0;
     return (juce::exactlyEqual (bpm, std::floor (bpm)) ? juce::String ((int) bpm) : juce::String (bpm, 1)) + " BPM";
 }
+}
 
-// The value in force at `beat`, or `before` ahead of the first change.
 juce::String valueAt (const std::vector<Change>& changes, double beat, const char* before)
 {
     juce::String value (before);
@@ -28,7 +28,6 @@ juce::String valueAt (const std::vector<Change>& changes, double beat, const cha
             value = change.text;
 
     return value;
-}
 }
 
 std::vector<Change> infoSegments (const Song& song)

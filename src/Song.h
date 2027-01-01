@@ -42,6 +42,9 @@ struct Song
     double secondsAt (double beats) const;
 };
 
+// The value in force at `beat`, or `before` ahead of the first change.
+juce::String valueAt (const std::vector<Change>& changes, double beat, const char* before);
+
 // The stretches over which key, tempo and time signature all stay the same.
 std::vector<Change> infoSegments (const Song& song);
 

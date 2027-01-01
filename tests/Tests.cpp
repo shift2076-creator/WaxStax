@@ -337,6 +337,15 @@ static void testRemote()
     served.stop();
 }
 
+static void testStepping()
+{
+    CHECK (near (steppedBeat (0.0, 1.0, 1), 1.0));
+    CHECK (near (steppedBeat (2.5, 1.0, 1), 3.0));
+    CHECK (near (steppedBeat (2.5, 1.0, -1), 2.0));
+    CHECK (near (steppedBeat (2.0, 1.0, -1), 1.0));
+    CHECK (near (steppedBeat (5.0, 4.0, -3), 0.0));
+}
+
 static void testRenderSong()
 {
     Song song;
@@ -602,6 +611,7 @@ int main()
     testRecording();
     testHttp();
     testRemote();
+    testStepping();
     testInfoSegments();
     testRenderSong();
     return failures == 0 ? 0 : 1;
