@@ -21,6 +21,8 @@ The first build downloads JUCE, so it needs an internet connection.
 
 **Check by hand:** press Open, choose `examples/demo.mid`, then press Play. Notes appear, you hear them, and the orange line moves. Stop returns it to the start. Drag the triangle at the top of the line to move it; Play carries on from there. Hold Ctrl and turn the mouse wheel over the timeline to zoom about the cursor. Hold Alt and turn the wheel over a track to make it taller or shorter. The wheel pauses for a moment at the default height.
 
+**Key and tempo:** the bar above the tracks shows the key, tempo and time signature stored in the file, and starts a new block where any of them changes. A file with no key in it says so.
+
 **Editing notes:** in a piano roll (View, then Piano roll), click to add a note, or click and drag to set its length. Drag a note to move it, or its right end to resize it. Right-click or Delete removes it. Notes snap to sixteenths. Ctrl+Z undoes, Ctrl+Shift+Z redoes, and Ctrl+S or Save as writes a MIDI file. Editing is off during playback. While playing, only tracks with notes on screen are shown; when stopped, every track is shown. Tracks keep their order and slide open or closed without changing size. Close and reopen the app, press Open: it starts in the folder you last opened from (saved in `~/.config/WaxStax`). Guitar opens as tab, Piano as treble and bass clef, Bass as bass tab.
 
 Tests, after building (inside the container: `distrobox enter waxstax`):

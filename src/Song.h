@@ -15,6 +15,13 @@ struct Note
     int lane = 0; // index into Song::lanes
 };
 
+// A value that holds from `beat` until the next change.
+struct Change
+{
+    double beat = 0.0;
+    juce::String text;
+};
+
 struct Song
 {
     std::vector<Note> notes;
@@ -24,6 +31,7 @@ struct Song
     juce::MidiFile source;
     std::vector<std::pair<int, int>> laneSources;
     double beatsPerBar = 4.0;
+    std::vector<Change> keys, tempos, meters; // each in time order
     double lengthBeats = 0.0;
     double lengthSeconds = 0.0;
 
@@ -33,6 +41,9 @@ struct Song
     double beatAt (double seconds) const;
     double secondsAt (double beats) const;
 };
+
+// The stretches over which key, tempo and time signature all stay the same.
+std::vector<Change> infoSegments (const Song& song);
 
 // Whether any note sounds between the two beats.
 inline bool hasNotesBetween (const std::vector<Note>& notes, double from, double to)

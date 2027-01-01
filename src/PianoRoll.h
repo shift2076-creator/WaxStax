@@ -27,6 +27,9 @@ public:
 
     bool editable = true; // off during playback
 
+    // Called when the timeline scrolls, zooms or changes.
+    std::function<void()> onViewChanged = [] {};
+
     // Called as the handle on the playing line is dragged.
     std::function<void()> onDragStart, onDragEnd;
     std::function<void (double beat)> onDrag;
@@ -248,9 +251,14 @@ public:
                  juce::jmax (minHeight, height));
         placeButtons();
         repaint();
+        onViewChanged();
     }
 
-    void moved() override { placeButtons(); }
+    void moved() override
+    {
+        placeButtons();
+        onViewChanged();
+    }
 
     float xFor (double beat) const { return (float) leftWidth + (float) beat * pixelsPerBeat; }
 

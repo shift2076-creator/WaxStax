@@ -2,6 +2,63 @@
 #include <algorithm>
 #include <map>
 
+namespace
+{
+juce::String keyName (int sharps, bool major)
+{
+    static const char* const majors[] { "Cb", "Gb", "Db", "Ab", "Eb", "Bb", "F", "C", "G", "D", "A", "E", "B", "F#", "C#" };
+    static const char* const minors[] { "Ab", "Eb", "Bb", "F", "C", "G", "D", "A", "E", "B", "F#", "C#", "G#", "D#", "A#" };
+    const auto index = juce::jlimit (0, 14, sharps + 7);
+    return juce::String (major ? majors[index] : minors[index]) + (major ? " major" : " minor");
+}
+
+juce::String tempoName (double secondsPerBeat)
+{
+    const auto bpm = std::round (600.0 / secondsPerBeat) / 10.0;
+    return (juce::exactlyEqual (bpm, std::floor (bpm)) ? juce::String ((int) bpm) : juce::String (bpm, 1)) + " BPM";
+}
+
+// The value in force at `beat`, or `before` ahead of the first change.
+juce::String valueAt (const std::vector<Change>& changes, double beat, const char* before)
+{
+    juce::String value (before);
+
+    for (const auto& change : changes)
+        if (change.beat <= beat)
+            value = change.text;
+
+    return value;
+}
+}
+
+std::vector<Change> infoSegments (const Song& song)
+{
+    if (song.notes.empty() && song.lanes.empty())
+        return {};
+
+    std::vector<double> beats { 0.0 };
+
+    for (const auto* changes : { &song.keys, &song.tempos, &song.meters })
+        for (const auto& change : *changes)
+            beats.push_back (change.beat);
+
+    std::sort (beats.begin(), beats.end());
+    std::vector<Change> segments;
+
+    // MIDI's own defaults are 120 bpm and 4/4. It has none for the key.
+    for (const auto beat : beats)
+    {
+        const auto text = "Key: " + valueAt (song.keys, beat, "not set") + "     "
+                          + valueAt (song.tempos, beat, "120 BPM") + "     "
+                          + valueAt (song.meters, beat, "4/4");
+
+        if (segments.empty() || segments.back().text != text)
+            segments.push_back ({ beat, text });
+    }
+
+    return segments;
+}
+
 double Song::beatAt (double seconds) const
 {
     for (size_t i = 1; i < timeMap.size(); ++i)
@@ -64,6 +121,22 @@ juce::Result loadMidi (juce::InputStream& stream, Song& song)
 
             if (message.isTempoMetaEvent())
                 tempos.emplace_back (message.getTimeStamp() / ticksPerBeat, message.getTempoSecondsPerQuarterNote());
+
+            const auto beat = message.getTimeStamp() / ticksPerBeat;
+
+            if (message.isKeySignatureMetaEvent())
+                loaded.keys.push_back ({ beat, keyName (message.getKeySignatureNumberOfSharpsOrFlats(),
+                                                        message.isKeySignatureMajorKey()) });
+
+            if (message.isTempoMetaEvent())
+                loaded.tempos.push_back ({ beat, tempoName (message.getTempoSecondsPerQuarterNote()) });
+
+            if (message.isTimeSignatureMetaEvent())
+            {
+                int top = 4, bottom = 4;
+                message.getTimeSignatureInfo (top, bottom);
+                loaded.meters.push_back ({ beat, juce::String (top) + "/" + juce::String (bottom) });
+            }
 
             if (message.isTrackNameEvent() && name.isEmpty())
                 name = message.getTextFromTextMetaEvent().trim();
@@ -134,6 +207,11 @@ juce::Result loadMidi (juce::InputStream& stream, Song& song)
         secondsPerBeat = next;
         loaded.timeMap.emplace_back (seconds0, beat0);
     }
+
+    // Tracks are read one after another, so put the changes back in order.
+    for (auto* changes : { &loaded.keys, &loaded.tempos, &loaded.meters })
+        std::stable_sort (changes->begin(), changes->end(),
+                          [] (const Change& a, const Change& b) { return a.beat < b.beat; });
 
     loaded.source = std::move (ticks);
     song = std::move (loaded);

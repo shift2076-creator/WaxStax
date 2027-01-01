@@ -148,6 +148,45 @@ static void testSaveMidi()
     CHECK (kept == 3);
 }
 
+static void testInfoSegments()
+{
+    juce::MidiMessageSequence first, second;
+    first.addEvent (juce::MidiMessage::keySignatureMetaEvent (1, false), 0);
+    first.addEvent (juce::MidiMessage::tempoMetaEvent (625000), 0);
+    first.addEvent (juce::MidiMessage::tempoMetaEvent (500000), 3840);
+    second.addEvent (juce::MidiMessage::keySignatureMetaEvent (0, true), 1920);
+    second.addEvent (juce::MidiMessage::tempoMetaEvent (625000), 960); // no change
+    second.addEvent (juce::MidiMessage::noteOn (1, 60, 0.8f), 0);
+    second.addEvent (juce::MidiMessage::noteOff (1, 60), 480);
+
+    juce::MidiFile file;
+    file.setTicksPerQuarterNote (480);
+    file.addTrack (first);
+    file.addTrack (second);
+    juce::MemoryOutputStream out;
+    file.writeTo (out);
+    juce::MemoryInputStream in (out.getData(), out.getDataSize(), false);
+    Song song;
+    CHECK (infoSegments (song).empty());
+    CHECK (loadMidi (in, song).wasOk());
+
+    const auto segments = infoSegments (song);
+    CHECK (segments.size() == 3);
+
+    if (segments.size() != 3)
+        return;
+
+    CHECK (segments[0].text == "Key: G major     96 BPM     4/4");
+    CHECK (near (segments[1].beat, 4.0) && segments[1].text.startsWith ("Key: A minor     96 BPM"));
+    CHECK (near (segments[2].beat, 8.0) && segments[2].text.contains ("120 BPM"));
+
+    // Without any key in the file, none is guessed.
+    const auto data = exampleMidi();
+    juce::MemoryInputStream plain (data, false);
+    CHECK (loadMidi (plain, song).wasOk());
+    CHECK (infoSegments (song)[0].text == "Key: not set     120 BPM     3/4");
+}
+
 static void testEditing()
 {
     const auto data = exampleMidi();
@@ -361,6 +400,7 @@ int main()
     testLanes();
     testSaveMidi();
     testEditing();
+    testInfoSegments();
     testRenderSong();
     return failures == 0 ? 0 : 1;
 }

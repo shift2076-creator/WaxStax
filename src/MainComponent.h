@@ -1,6 +1,7 @@
 #pragma once
 
 #include <juce_gui_basics/juce_gui_basics.h>
+#include "InfoBar.h"
 #include "LastFolder.h"
 #include "PianoRoll.h"
 #include "Player.h"
@@ -55,6 +56,7 @@ public:
             songEdited();
         };
         setWantsKeyboardFocus (true);
+        roll.onViewChanged = [this] { infoBar.repaint(); };
 
         // Hold playback while dragging, then carry on from the new spot.
         roll.onDragStart = [this]
@@ -75,6 +77,7 @@ public:
         addAndMakeVisible (playButton);
         addAndMakeVisible (saveButton);
         addAndMakeVisible (status);
+        addAndMakeVisible (infoBar);
         addAndMakeVisible (view);
         setSize (960, 600);
         startTimerHz (30);
@@ -95,6 +98,7 @@ public:
         saveButton.setBounds (bar.removeFromLeft (90));
         bar.removeFromLeft (12);
         status.setBounds (bar);
+        infoBar.setBounds (area.removeFromTop (24));
         view.setBounds (area);
         fitRoll();
     }
@@ -293,6 +297,7 @@ public:
     History history;
     juce::File currentFile;
     PianoRoll roll { song };
+    InfoBar infoBar { song, roll };
     Player player { song };
     juce::AudioDeviceManager devices;
     juce::String audioError;
