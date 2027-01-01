@@ -2,7 +2,7 @@
 
 A Linux DAW that shows the same music as piano roll, tab, notation and MIDI on one timeline.
 
-**Status:** early. Opens MIDI files, shows them in a piano roll and plays them with a plain built-in tone. Drum notes are shown but silent. Tab, notation and plugins are not there yet.
+**Status:** early. Opens MIDI files, shows each track in its own piano roll lane and plays them with a plain built-in tone. Drum notes are shown but silent. Tab, notation and plugins are not there yet.
 
 ## Build and run
 
