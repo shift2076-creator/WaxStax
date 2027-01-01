@@ -86,7 +86,10 @@ public:
             if (resumeAfterDrag)
                 player.play();
         };
-        audioError = devices.initialiseWithDefaultDevices (0, 2);
+        // A short buffer, so tapped notes sound sooner. JUCE's default is 512.
+        juce::AudioDeviceManager::AudioDeviceSetup shortBuffer;
+        shortBuffer.bufferSize = 256;
+        audioError = devices.initialise (0, 2, nullptr, true, {}, &shortBuffer);
         devices.addAudioCallback (&player);
 
         tabletButton.onClick = [this] { showTablet(); };
