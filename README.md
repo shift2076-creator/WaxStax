@@ -2,7 +2,9 @@
 
 A Linux DAW that shows the same music as piano roll, tab, notation and MIDI on one timeline.
 
-**Status:** early. Opens MIDI files, shows each track in its own lane as a piano roll, guitar tab or bass tab (pick with the track's View button), and plays them with a plain built-in tone. Drum notes are shown but silent. Tab fingering is chosen automatically (standard tuning) and cannot be edited yet. Notation and plugins are not there yet.
+**Status:** early. Opens MIDI files, shows each track in its own lane as a piano roll, sheet music, guitar tab or bass tab (change with the track's View button), and plays them with a plain built-in tone. Drum notes are shown but silent. Tab fingering is chosen automatically (standard tuning) and cannot be edited yet. Sheet music is basic: no rests, ties, beams or key signatures. Plugins are not there yet.
+
+Tracks open by name: piano as treble and bass clef; chorus, choir and vocals as sheet music; guitar, lead and rhythm as guitar tab; bass as bass tab; pads, synths and anything else as piano roll.
 
 ## Build and run
 
@@ -17,7 +19,7 @@ cd WaxStax
 
 The first build downloads JUCE, so it needs an internet connection.
 
-**Check by hand:** press Open, choose `examples/demo.mid`, then press Play. Notes appear, you hear them, and the orange line moves. Stop returns it to the start. On the Guitar track press View and tick Guitar tab: fret numbers appear under the notes.
+**Check by hand:** press Open, choose `examples/demo.mid`, then press Play. Notes appear, you hear them, and the orange line moves. Stop returns it to the start. Guitar opens as tab, Piano as treble and bass clef, Bass as bass tab.
 
 Tests, after building (inside the container: `distrobox enter waxstax`):
 
@@ -27,4 +29,4 @@ ctest --test-dir build --output-on-failure
 
 ## License
 
-[AGPL-3.0](LICENSE). Built with [JUCE](https://juce.com) 9.0.7, used under its AGPLv3 option.
+[AGPL-3.0](LICENSE). Built with [JUCE](https://juce.com) 9.0.7, used under its AGPLv3 option. Music symbols come from [Noto Music](fonts/OFL.txt) (SIL OFL 1.1).
