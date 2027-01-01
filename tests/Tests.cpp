@@ -104,6 +104,49 @@ static void testLanes()
     CHECK (song.notes[2].lane == 2);
 }
 
+// Saving keeps what was not edited, and back-to-back notes stay whole.
+static void testSaveMidi()
+{
+    juce::MidiMessageSequence track;
+    track.addEvent (juce::MidiMessage::tempoMetaEvent (600000), 0);
+    track.addEvent (juce::MidiMessage::programChange (1, 33), 0);
+    track.addEvent (juce::MidiMessage::controllerEvent (1, 7, 90), 240);
+    track.addEvent (juce::MidiMessage::noteOn (1, 40, 0.5f), 0);
+    track.addEvent (juce::MidiMessage::noteOff (1, 40), 480);
+    track.addEvent (juce::MidiMessage::noteOn (1, 40, 0.5f), 480);
+    track.addEvent (juce::MidiMessage::noteOff (1, 40), 960);
+
+    juce::MidiFile file;
+    file.setTicksPerQuarterNote (480);
+    file.addTrack (track);
+
+    juce::MemoryOutputStream first;
+    file.writeTo (first);
+    juce::MemoryInputStream in (first.getData(), first.getDataSize(), false);
+    Song song;
+    CHECK (loadMidi (in, song).wasOk());
+
+    juce::MemoryOutputStream saved;
+    CHECK (saveMidi (song, saved).wasOk());
+    juce::MemoryInputStream again (saved.getData(), saved.getDataSize(), false);
+    Song reloaded;
+    CHECK (loadMidi (again, reloaded).wasOk());
+    CHECK (reloaded.notes.size() == 2);
+
+    for (const auto& note : reloaded.notes)
+        CHECK (note.pitch == 40 && near (note.endBeat - note.startBeat, 1.0));
+
+    int kept = 0;
+
+    for (int i = 0; i < reloaded.source.getTrack (0)->getNumEvents(); ++i)
+    {
+        const auto& message = reloaded.source.getTrack (0)->getEventPointer (i)->message;
+        kept += message.isTempoMetaEvent() || message.isProgramChange() || message.isController() ? 1 : 0;
+    }
+
+    CHECK (kept == 3);
+}
+
 static void testRenderSong()
 {
     Song song;
@@ -275,6 +318,7 @@ int main()
     testSlide();
     testLoadMidi();
     testLanes();
+    testSaveMidi();
     testRenderSong();
     return failures == 0 ? 0 : 1;
 }

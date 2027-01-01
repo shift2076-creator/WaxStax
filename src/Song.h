@@ -19,6 +19,10 @@ struct Song
 {
     std::vector<Note> notes;
     std::vector<juce::String> lanes; // one name per file track and channel
+
+    // The file as loaded, and each lane's (track, channel) in it, for saving.
+    juce::MidiFile source;
+    std::vector<std::pair<int, int>> laneSources;
     double beatsPerBar = 4.0;
     double lengthBeats = 0.0;
     double lengthSeconds = 0.0;
@@ -39,6 +43,10 @@ inline bool hasNotesBetween (const std::vector<Note>& notes, double from, double
 
     return false;
 }
+
+// Writes the notes back into the file they came from. Tempo, instrument
+// choices, controllers and other events are kept as they were.
+juce::Result saveMidi (const Song& song, juce::OutputStream& stream);
 
 // Replaces `song` only when the stream holds a readable MIDI file with notes.
 juce::Result loadMidi (juce::InputStream& stream, Song& song);

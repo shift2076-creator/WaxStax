@@ -74,7 +74,10 @@ juce::Result loadMidi (juce::InputStream& stream, Song& song)
             const auto lane = laneForChannel.emplace (message.getChannel(), (int) loaded.lanes.size());
 
             if (lane.second)
+            {
                 loaded.lanes.emplace_back();
+                loaded.laneSources.emplace_back (t, message.getChannel());
+            }
 
             const Note note { message.getNoteNumber(),
                               message.getChannel(),
@@ -119,6 +122,54 @@ juce::Result loadMidi (juce::InputStream& stream, Song& song)
     }
 
     std::sort (loaded.timeMap.begin(), loaded.timeMap.end());
+    loaded.source = std::move (ticks);
     song = std::move (loaded);
     return juce::Result::ok();
+}
+
+juce::Result saveMidi (const Song& song, juce::OutputStream& stream)
+{
+    const auto ticksPerBeat = static_cast<double> (song.source.getTimeFormat());
+    juce::MidiFile file;
+    file.setTicksPerQuarterNote (song.source.getTimeFormat());
+
+    for (int t = 0; t < song.source.getNumTracks(); ++t)
+    {
+        const auto& original = *song.source.getTrack (t);
+        juce::MidiMessageSequence track;
+
+        for (int i = 0; i < original.getNumEvents(); ++i)
+        {
+            const auto& message = original.getEventPointer (i)->message;
+
+            if (! message.isNoteOnOrOff() && ! message.isEndOfTrackMetaEvent())
+                track.addEvent (message);
+        }
+
+        // Every note-off goes in before any note-on, so that a note ending
+        // where the next begins stays in that order.
+        for (const auto ending : { true, false })
+        {
+            for (const auto& note : song.notes)
+            {
+                const auto [sourceTrack, channel] = song.laneSources[(size_t) note.lane];
+
+                if (sourceTrack != t)
+                    continue;
+
+                const auto start = std::round (note.startBeat * ticksPerBeat);
+                const auto end = juce::jmax (start + 1.0, std::round (note.endBeat * ticksPerBeat));
+
+                if (ending)
+                    track.addEvent (juce::MidiMessage::noteOff (channel, note.pitch), end);
+                else
+                    track.addEvent (juce::MidiMessage::noteOn (channel, note.pitch, note.velocity), start);
+            }
+        }
+
+        track.updateMatchedPairs();
+        file.addTrack (track);
+    }
+
+    return file.writeTo (stream) ? juce::Result::ok() : juce::Result::fail ("Could not write the file.");
 }
