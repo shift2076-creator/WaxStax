@@ -27,6 +27,15 @@ public:
 
     bool editable = true; // off during playback
 
+    // Scales the tracks so that they all show at once.
+    void setFitTracks (bool on)
+    {
+        fitTracks = on;
+        fit (areaWidth, areaHeight);
+    }
+
+    bool fittingTracks() const { return fitTracks; }
+
     // Called when the timeline scrolls, zooms or changes.
     std::function<void()> onViewChanged = [] {};
 
@@ -227,24 +236,34 @@ public:
                 lane.lowest = juce::jmax (0, juce::jmin (lane.lowest, note.pitch - sparePitches));
                 lane.highest = juce::jmin (127, juce::jmax (lane.highest, note.pitch + sparePitches));
             }
-
-            lane.rowHeight = juce::roundToInt ((float) defaultRowHeight * lane.zoom);
-            lane.stringGap = juce::roundToInt ((float) defaultStringGap * lane.zoom);
         }
 
-        int height = 0;
-
-        for (auto& lane : lanes)
+        // Sets every lane's size at the given scale and returns the total.
+        const auto arrangeAt = [this] (float scale)
         {
-            lane.top = height;
-            lane.rollHeight = lane.views.roll ? (lane.highest - lane.lowest + 1) * lane.rowHeight : 0;
-            const auto content = lane.rollHeight + (lane.views.staff ? staffHeight (lane) : 0)
-                                 + (lane.views.guitarTab ? tabHeight (lane, guitarTuning) : 0)
-                                 + (lane.views.bassTab ? tabHeight (lane, bassTuning) : 0);
-            lane.height = juce::jmax (minLaneHeight, content);
-            lane.shown = juce::roundToInt (slideEase (lane.open) * (float) (lane.height + laneGap));
-            height += lane.shown;
-        }
+            int total = 0;
+
+            for (auto& lane : lanes)
+            {
+                lane.scale = lane.zoom * scale;
+                lane.rowHeight = juce::jmax (1, juce::roundToInt ((float) defaultRowHeight * lane.scale));
+                lane.stringGap = juce::jmax (1, juce::roundToInt ((float) defaultStringGap * lane.scale));
+                lane.top = total;
+                lane.rollHeight = lane.views.roll ? (lane.highest - lane.lowest + 1) * lane.rowHeight : 0;
+                const auto content = lane.rollHeight + (lane.views.staff ? staffHeight (lane) : 0)
+                                     + (lane.views.guitarTab ? tabHeight (lane, guitarTuning) : 0)
+                                     + (lane.views.bassTab ? tabHeight (lane, bassTuning) : 0);
+                lane.height = juce::jmax (minLaneHeight, content);
+                lane.shown = juce::roundToInt (slideEase (lane.open) * (float) (lane.height + laneGap));
+                total += lane.shown;
+            }
+
+            return total;
+        };
+
+        // A lane is never shorter than its name column, so many tracks can
+        // still run past the window.
+        const auto height = arrangeAt (fitTracks ? fittedScale (arrangeAt, minHeight) : 1.0f);
 
         // Two spare bars after the last note, to write into.
         setSize (juce::jmax (minWidth, juce::roundToInt (xFor (song.lengthBeats + 2.0 * song.beatsPerBar))),
@@ -327,6 +346,7 @@ private:
         bool hidden = false;
         float open = 1.0f; // slides towards 0 while hidden
         float zoom = 1.0f; // height, 1 being the default for what it shows
+        float scale = 1.0f; // zoom, adjusted to fit the window; set by fit()
         int rowHeight = 10, stringGap = 13; // piano roll and tab, set by fit()
         int shown = 0;     // pixels of height on screen, gap included
         StaffView staff;
@@ -594,10 +614,10 @@ private:
         return tabTop + 4 + lane.stringGap / 2 + string * lane.stringGap;
     }
 
-    static int staffHeight (const Lane& lane) { return juce::roundToInt ((float) lane.staff.height * lane.zoom); }
+    static int staffHeight (const Lane& lane) { return juce::roundToInt ((float) lane.staff.height * lane.scale); }
 
     // Text in tabs follows the height, within readable limits.
-    static float textScale (const Lane& lane) { return juce::jlimit (0.7f, 1.6f, lane.zoom); }
+    static float textScale (const Lane& lane) { return juce::jlimit (0.7f, 1.6f, lane.scale); }
 
     // Keeps the spot under the cursor where it is.
     void zoomTrack (float y, float wheel, juce::Viewport& viewport)
@@ -694,7 +714,7 @@ private:
         {
             // Drawn at its natural size, then scaled, so the glyphs keep their shape.
             const juce::Graphics::ScopedSaveState state (g);
-            const auto zoom = lane.zoom;
+            const auto zoom = lane.scale;
             g.addTransform (juce::AffineTransform::scale (zoom).translated (0.0f, (float) tabTop));
             lane.staff.paint (g, lane.notes, 0, juce::roundToInt ((float) leftWidth / zoom),
                               juce::roundToInt ((float) getWidth() / zoom), song.beatsPerBar,
@@ -773,9 +793,9 @@ private:
         g.reduceClipRegion (x, top, keyWidth, staffHeight (lane));
 
         // Shift left as it grows, to keep the clefs (14 to 36) in the column.
-        const auto across = juce::jmin (lane.zoom, 1.8f);
+        const auto across = juce::jmin (lane.scale, 1.8f);
         const auto shift = (float) x + (float) keyWidth / 2.0f - 25.0f * across;
-        g.addTransform (juce::AffineTransform::scale (across, lane.zoom).translated (shift, (float) top));
+        g.addTransform (juce::AffineTransform::scale (across, lane.scale).translated (shift, (float) top));
         lane.staff.paintClefs (g, 0, 0);
     }
 
@@ -856,4 +876,5 @@ private:
     double playhead = 0.0;
     float pixelsPerBeat = 48.0f;
     bool dragging = false;
+    bool fitTracks = false;
 };

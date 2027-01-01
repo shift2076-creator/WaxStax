@@ -396,6 +396,15 @@ static void testZoom()
     CHECK (near (zoomedScroll (0.0, 300.0, left, 48.0, 24.0), 0.0)); // cannot scroll before the start
 }
 
+static void testFittedScale()
+{
+    const auto height = [] (float scale) { return juce::roundToInt (300.0f * scale); };
+    CHECK (near (fittedScale (height, 300), 1.0) || std::abs (fittedScale (height, 300) - 1.0f) < 0.01f);
+    CHECK (height (fittedScale (height, 150)) <= 150 && height (fittedScale (height, 150)) >= 149);
+    CHECK (near (fittedScale (height, 10000), 2.5)); // no taller than the zoom limit
+    CHECK (near (fittedScale (height, 0), 0.1));
+}
+
 static void testHasNotesBetween()
 {
     const std::vector<Note> notes { { 60, 1, 1.0f, 4.0, 8.0, 2.0, 4.0, 0 } };
@@ -435,6 +444,7 @@ int main()
 {
     testHasNotesBetween();
     testZoom();
+    testFittedScale();
     testTrackZoom();
     testSeek();
     testLoop();

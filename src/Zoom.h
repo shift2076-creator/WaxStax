@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <functional>
 
 constexpr double minPixelsPerBeat = 8.0, maxPixelsPerBeat = 384.0;
 
@@ -30,4 +31,18 @@ inline float zoomedTrack (float zoom, float wheel)
     // Stop at the default on the way past it.
     const auto reached = (zoom < 1.0f && next > 0.98f) || (zoom > 1.0f && next < 1.02f);
     return reached ? 1.0f : next;
+}
+
+// The largest track scale, within limits, at which `heightAt` still fits.
+inline float fittedScale (const std::function<int (float)>& heightAt, int available)
+{
+    float low = 0.1f, high = 2.5f;
+
+    for (int step = 0; step < 24; ++step)
+    {
+        const auto middle = (low + high) * 0.5f;
+        (heightAt (middle) <= available ? low : high) = middle;
+    }
+
+    return low;
 }
