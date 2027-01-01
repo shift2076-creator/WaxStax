@@ -114,6 +114,7 @@ private:
 
         if (result.wasOk())
         {
+            roll.songChanged();
             fitRoll();
             view.setViewPosition (0, 0);
         }

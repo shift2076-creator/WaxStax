@@ -1,9 +1,10 @@
 #pragma once
 
 #include <juce_gui_basics/juce_gui_basics.h>
-#include "Song.h"
+#include "Tab.h"
 
-// One piano roll lane per track, stacked on a shared timeline.
+// One lane per track on a shared timeline. Each lane shows a piano roll,
+// guitar tab, bass tab, or several of them stacked.
 class PianoRoll final : public juce::Component
 {
 public:
@@ -14,43 +15,77 @@ public:
 
     explicit PianoRoll (const Song& songToShow) : song (songToShow) {}
 
-    // Sizes the roll to the song, filling at least the given area.
-    void fit (int minWidth, int minHeight)
+    // Call after the song is replaced: every lane starts as a piano roll.
+    void songChanged()
     {
         lanes.assign (song.lanes.size(), {});
+        viewButtons.clear();
 
-        for (const auto& note : song.notes)
+        for (size_t i = 0; i < lanes.size(); ++i)
         {
-            auto& lane = lanes[(size_t) note.lane];
-            lane.lowest = juce::jmin (lane.lowest, note.pitch);
-            lane.highest = juce::jmax (lane.highest, note.pitch);
+            auto* button = viewButtons.add (new juce::TextButton ("View"));
+            button->onClick = [this, i] { showViewMenu (i); };
+            addAndMakeVisible (button);
         }
 
-        int rows = 0;
+        for (const auto& note : song.notes)
+            lanes[(size_t) note.lane].notes.push_back (note);
 
         for (auto& lane : lanes)
         {
+            lane.guitar = arrangeTab (lane.notes, guitarTuning);
+            lane.bass = arrangeTab (lane.notes, bassTuning);
+        }
+    }
+
+    // Sizes the view to the song, filling at least the given area.
+    void fit (int minWidth, int minHeight)
+    {
+        areaWidth = minWidth;
+        areaHeight = minHeight;
+
+        int rows = 0, fixed = 0;
+
+        for (auto& lane : lanes)
+        {
+            lane.lowest = 127;
+            lane.highest = 0;
+
+            for (const auto& note : lane.notes)
+            {
+                lane.lowest = juce::jmin (lane.lowest, note.pitch);
+                lane.highest = juce::jmax (lane.highest, note.pitch);
+            }
+
             lane.lowest = juce::jmax (0, lane.lowest - 1);
             lane.highest = juce::jmin (127, lane.highest + 1);
-            rows += lane.highest - lane.lowest + 1;
+            rows += lane.showRoll ? lane.highest - lane.lowest + 1 : 0;
+            fixed += laneGap + (lane.showGuitar ? tabHeight (guitarTuning) : 0)
+                   + (lane.showBass ? tabHeight (bassTuning) : 0);
         }
 
         // Shrink rows to show every lane at once, down to a readable minimum.
-        rowHeight = juce::jlimit (6, 16, (minHeight - laneGap * (int) lanes.size()) / juce::jmax (1, rows));
+        rowHeight = juce::jlimit (6, 16, (minHeight - fixed) / juce::jmax (1, rows));
 
         int height = 0;
 
         for (auto& lane : lanes)
         {
             lane.top = height;
-            lane.height = juce::jmax (40, (lane.highest - lane.lowest + 1) * rowHeight);
+            lane.rollHeight = lane.showRoll ? (lane.highest - lane.lowest + 1) * rowHeight : 0;
+            const auto content = lane.rollHeight + (lane.showGuitar ? tabHeight (guitarTuning) : 0)
+                                 + (lane.showBass ? tabHeight (bassTuning) : 0);
+            lane.height = juce::jmax (minLaneHeight, content);
             height += lane.height + laneGap;
         }
 
         setSize (juce::jmax (minWidth, juce::roundToInt (xFor (song.lengthBeats)) + 40),
                  juce::jmax (minHeight, height));
+        placeButtons();
         repaint();
     }
+
+    void moved() override { placeButtons(); }
 
     float xFor (double beat) const { return (float) leftWidth + (float) beat * pixelsPerBeat; }
 
@@ -66,7 +101,7 @@ public:
 
         for (const auto& lane : lanes)
         {
-            for (int pitch = lane.lowest; pitch <= lane.highest; ++pitch)
+            for (int pitch = lane.lowest; lane.showRoll && pitch <= lane.highest; ++pitch)
             {
                 if (juce::MidiMessage::isMidiNoteBlack (pitch))
                 {
@@ -85,13 +120,8 @@ public:
             g.fillRect (xFor (beat), 0.0f, 1.0f, (float) getHeight());
         }
 
-        for (const auto& note : song.notes)
-        {
-            g.setColour (colourFor (note.lane));
-            g.fillRoundedRectangle (xFor (note.startBeat), (float) yFor (lanes[(size_t) note.lane], note.pitch) + 1.0f,
-                                    juce::jmax (2.0f, (float) (note.endBeat - note.startBeat) * pixelsPerBeat - 1.0f),
-                                    (float) rowHeight - 1.0f, 2.0f);
-        }
+        for (size_t i = 0; i < lanes.size(); ++i)
+            paintNotes (g, lanes[i], colourFor ((int) i));
 
         for (const auto& lane : lanes)
         {
@@ -108,10 +138,121 @@ public:
 private:
     struct Lane
     {
-        int lowest = 127, highest = 0, top = 0, height = 0;
+        std::vector<Note> notes;
+        std::vector<TabPosition> guitar, bass;
+        bool showRoll = true, showGuitar = false, showBass = false;
+        int lowest = 127, highest = 0, top = 0, height = 0, rollHeight = 0;
     };
 
     static constexpr int laneGap = 3;
+    static constexpr int minLaneHeight = 64; // room for the name, type and View
+    static constexpr int stringGap = 13;
+
+    static int tabHeight (const std::vector<int>& tuning) { return (int) tuning.size() * stringGap + 8; }
+
+    static int stringY (int tabTop, int string) { return tabTop + 10 + string * stringGap; }
+
+    void placeButtons()
+    {
+        for (int i = 0; i < viewButtons.size(); ++i)
+            viewButtons[i]->setBounds (-getX() + headerWidth - 52, lanes[(size_t) i].top + 40, 46, 20);
+    }
+
+    void showViewMenu (size_t index)
+    {
+        const auto& lane = lanes[index];
+        const auto shown = (int) lane.showRoll + (int) lane.showGuitar + (int) lane.showBass;
+
+        // The last view shown cannot be unticked.
+        juce::PopupMenu menu;
+        menu.addItem (1, "Piano roll", ! (lane.showRoll && shown == 1), lane.showRoll);
+        menu.addItem (2, "Guitar tab", ! (lane.showGuitar && shown == 1), lane.showGuitar);
+        menu.addItem (3, "Bass tab", ! (lane.showBass && shown == 1), lane.showBass);
+
+        menu.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (viewButtons[(int) index]),
+                            [safe = juce::Component::SafePointer<PianoRoll> (this), index] (int choice)
+                            {
+                                if (safe == nullptr || choice == 0 || index >= safe->lanes.size())
+                                    return;
+
+                                auto& chosen = safe->lanes[index];
+                                auto& flag = choice == 1 ? chosen.showRoll
+                                             : choice == 2 ? chosen.showGuitar
+                                                           : chosen.showBass;
+                                flag = ! flag;
+                                safe->fit (safe->areaWidth, safe->areaHeight);
+                            });
+    }
+
+    void paintNotes (juce::Graphics& g, const Lane& lane, juce::Colour colour) const
+    {
+        int tabTop = lane.top;
+
+        if (lane.showRoll)
+        {
+            g.setColour (colour);
+
+            for (const auto& note : lane.notes)
+                g.fillRoundedRectangle (xFor (note.startBeat), (float) yFor (lane, note.pitch) + 1.0f,
+                                        juce::jmax (2.0f, (float) (note.endBeat - note.startBeat) * pixelsPerBeat - 1.0f),
+                                        (float) rowHeight - 1.0f, 2.0f);
+
+            tabTop += lane.rollHeight;
+        }
+
+        if (lane.showGuitar)
+        {
+            paintTab (g, lane, lane.guitar, guitarTuning, tabTop, colour);
+            tabTop += tabHeight (guitarTuning);
+        }
+
+        if (lane.showBass)
+            paintTab (g, lane, lane.bass, bassTuning, tabTop, colour);
+    }
+
+    void paintTab (juce::Graphics& g, const Lane& lane, const std::vector<TabPosition>& positions,
+                   const std::vector<int>& tuning, int tabTop, juce::Colour colour) const
+    {
+        g.setColour (juce::Colour (0xff6b7385));
+
+        for (int string = 0; string < (int) tuning.size(); ++string)
+            g.fillRect (leftWidth, stringY (tabTop, string), getWidth() - leftWidth, 1);
+
+        g.setFont (juce::FontOptions (12.0f, juce::Font::bold));
+
+        for (size_t i = 0; i < lane.notes.size(); ++i)
+        {
+            if (positions[i].string < 0)
+                continue;
+
+            const auto x = juce::roundToInt (xFor (lane.notes[i].startBeat)) + 2;
+            const auto y = stringY (tabTop, positions[i].string) - 6;
+            const auto width = positions[i].fret > 9 ? 16 : 10;
+
+            g.setColour (juce::Colour (0xff1d2027));
+            g.fillRect (x, y, width, 12);
+            g.setColour (colour);
+            g.drawText (juce::String (positions[i].fret), x, y, width, 12, juce::Justification::centred);
+        }
+    }
+
+    // String names sit where the keys would be.
+    void paintStringNames (juce::Graphics& g, const std::vector<int>& tuning, int tabTop) const
+    {
+        g.setColour (juce::Colour (0xffc3c8d3));
+        g.setFont (juce::FontOptions (11.0f));
+
+        for (int string = 0; string < (int) tuning.size(); ++string)
+        {
+            auto name = juce::MidiMessage::getMidiNoteName (tuning[(size_t) string], true, false, 4);
+
+            if (string == 0 && tuning.size() == 6)
+                name = name.toLowerCase();
+
+            g.drawText (name, -getX() + headerWidth, stringY (tabTop, string) - 6,
+                        keyWidth - 6, 12, juce::Justification::centredRight);
+        }
+    }
 
     int yFor (const Lane& lane, int pitch) const { return lane.top + (lane.highest - pitch) * rowHeight; }
 
@@ -131,7 +272,7 @@ private:
             const auto& lane = lanes[i];
 
             g.setColour (juce::Colour (0xff1d2027));
-            g.fillRect (left, lane.top, headerWidth, lane.height);
+            g.fillRect (left, lane.top, leftWidth, lane.height); // hides what scrolls under
 
             g.setColour (colourFor ((int) i));
             g.fillRoundedRectangle ((float) left + 6.0f, (float) lane.top + 9.0f, 8.0f, 8.0f, 2.0f);
@@ -147,7 +288,7 @@ private:
 
             g.setFont (juce::FontOptions (10.0f));
 
-            for (int pitch = lane.lowest; pitch <= lane.highest; ++pitch)
+            for (int pitch = lane.lowest; lane.showRoll && pitch <= lane.highest; ++pitch)
             {
                 const auto black = juce::MidiMessage::isMidiNoteBlack (pitch);
                 g.setColour (juce::Colour (black ? 0xff2b303a : 0xffd5d9e2));
@@ -161,11 +302,24 @@ private:
                                 juce::Justification::centredRight);
                 }
             }
+
+            auto tabTop = lane.top + lane.rollHeight;
+
+            if (lane.showGuitar)
+            {
+                paintStringNames (g, guitarTuning, tabTop);
+                tabTop += tabHeight (guitarTuning);
+            }
+
+            if (lane.showBass)
+                paintStringNames (g, bassTuning, tabTop);
         }
     }
 
     const Song& song;
     std::vector<Lane> lanes;
+    juce::OwnedArray<juce::TextButton> viewButtons;
+    int areaWidth = 0, areaHeight = 0;
     int rowHeight = 14;
     double playhead = 0.0;
 };
