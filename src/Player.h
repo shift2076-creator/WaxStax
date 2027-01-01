@@ -3,6 +3,7 @@
 #include <juce_audio_devices/juce_audio_devices.h>
 #include <atomic>
 #include <cmath>
+#include "Live.h"
 #include "Synth.h"
 
 // Plays a Song on an audio device. Only change the song while this is not
@@ -13,9 +14,14 @@ public:
     explicit Player (const Song& songToPlay) : song (songToPlay) {}
 
     // Carries on from the current position, or starts over from the end.
+    Live live; // notes played by hand, heard whether or not the song plays
+
+    // Keeps going past the last note, as when recording.
+    void setRunOn (bool on) { runOn = on; }
+
     void play()
     {
-        if (seconds() >= song.lengthSeconds && ! looping)
+        if (seconds() >= song.lengthSeconds && ! looping && ! runOn)
             position = 0;
 
         playing = true;
@@ -61,9 +67,21 @@ public:
         for (int channel = 0; channel < numOutputs; ++channel)
             juce::FloatVectorOperations::clear (outputs[channel], numSamples);
 
-        if (! playing || numOutputs == 0)
+        if (numOutputs == 0)
             return;
 
+        if (playing)
+            renderBlock (outputs[0], numSamples);
+
+        live.render (outputs[0], numSamples, sampleRate);
+
+        for (int channel = 1; channel < numOutputs; ++channel)
+            juce::FloatVectorOperations::copy (outputs[channel], outputs[0], numSamples);
+    }
+
+private:
+    void renderBlock (float* output, int numSamples)
+    {
         auto at = position.load();
 
         // Split the block where the loop turns round.
@@ -72,7 +90,7 @@ public:
             const auto inLoop = looping && at < loopEnd;
             const auto count = inLoop ? (int) juce::jmin ((std::int64_t) (numSamples - done), loopEnd - at)
                                       : numSamples - done;
-            renderSong (song, at, sampleRate, outputs[0] + done, count);
+            renderSong (song, at, sampleRate, output + done, count);
             at += count;
             done += count;
 
@@ -83,19 +101,15 @@ public:
             }
         }
 
-        for (int channel = 1; channel < numOutputs; ++channel)
-            juce::FloatVectorOperations::copy (outputs[channel], outputs[0], numSamples);
-
         position = at;
 
         // A loop may reach past the last note, so it keeps going.
-        if (! looping && seconds() >= song.lengthSeconds)
+        if (! looping && ! runOn && seconds() >= song.lengthSeconds)
             playing = false;
     }
 
-private:
     const Song& song;
-    std::atomic<bool> playing { false }, looping { false };
+    std::atomic<bool> playing { false }, looping { false }, runOn { false };
     std::atomic<std::int64_t> loopStart { 0 }, loopEnd { 0 };
     std::atomic<int> wraps { 0 };
     std::atomic<std::int64_t> position { 0 };

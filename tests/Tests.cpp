@@ -382,6 +382,37 @@ static void testLoop()
     CHECK (! player.isPlaying()); // runs to the end of the song again
 }
 
+static void testLiveNotes()
+{
+    Song song;
+    Player player (song);
+    std::vector<float> left (4410), right (4410);
+    float* outputs[] { left.data(), right.data() };
+    const auto peak = [&]
+    {
+        player.audioDeviceIOCallbackWithContext (nullptr, 0, outputs, 2, 4410, {});
+        CHECK (left == right);
+        float result = 0.0f;
+        for (auto sample : left)
+            result = juce::jmax (result, std::abs (sample));
+        return result;
+    };
+
+    CHECK (peak() <= 0.0f);
+    player.live.noteOn (60, false, 0.8f);
+    CHECK (peak() > 0.01f); // heard while the song is stopped
+    CHECK (peak() > 0.01f); // and held
+    player.live.noteOff (60, false);
+    peak();                 // fades out
+    CHECK (peak() <= 0.0f);
+
+    player.live.noteOn (36, true, 0.8f);
+    CHECK (peak() > 0.01f);
+    for (int block = 0; block < 5; ++block)
+        peak();
+    CHECK (peak() <= 0.0f); // a drum ends by itself
+}
+
 static void testZoom()
 {
     CHECK (near (zoomedScale (48.0, 1.0), 96.0));
@@ -448,6 +479,7 @@ int main()
     testTrackZoom();
     testSeek();
     testLoop();
+    testLiveNotes();
     const juce::ScopedJuceInitialiser_GUI juce; // settings need JUCE running
     testLastFolder();
     testNotation();
