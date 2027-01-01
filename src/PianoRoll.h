@@ -139,11 +139,11 @@ private:
             // Name and type stacked, to keep the column narrow.
             g.setColour (juce::Colour (0xffe8eaf0));
             g.setFont (juce::FontOptions (13.0f, juce::Font::bold));
-            g.drawText (song.lanes[i], left + 18, lane.top + 4, headerWidth - 20, 18, juce::Justification::centredLeft);
+            g.drawText (song.lanes[i], left + 18, lane.top + 4, headerWidth - 24, 18, juce::Justification::centredRight);
 
             g.setColour (juce::Colour (0xffa7adba));
             g.setFont (juce::FontOptions (11.0f, juce::Font::bold));
-            g.drawText ("MIDI", left + 18, lane.top + 22, headerWidth - 20, 14, juce::Justification::centredLeft);
+            g.drawText ("MIDI", left + 18, lane.top + 22, headerWidth - 24, 14, juce::Justification::centredRight);
 
             g.setFont (juce::FontOptions (10.0f));
 
