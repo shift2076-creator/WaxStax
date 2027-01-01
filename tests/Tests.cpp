@@ -251,10 +251,18 @@ static void testSlide()
     CHECK (near (slideEase (1.0f), 1.0));
 }
 
+static void testTrackZoom()
+{
+    CHECK (near (zoomedTrack (1.0f, 1.0f), 2.0));
+    CHECK (near (zoomedTrack (1.0f, -10.0f), minTrackZoom));
+    CHECK (near (zoomedTrack (1.0f, 10.0f), maxTrackZoom));
+}
+
 int main()
 {
     testHasNotesBetween();
     testZoom();
+    testTrackZoom();
     testSeek();
     const juce::ScopedJuceInitialiser_GUI juce; // settings need JUCE running
     testLastFolder();

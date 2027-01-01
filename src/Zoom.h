@@ -19,3 +19,11 @@ inline double zoomedScroll (double scroll, double cursor, double leftWidth, doub
     const auto beat = std::max (0.0, (scroll + x - leftWidth) / oldScale);
     return std::max (0.0, leftWidth + beat * newScale - x);
 }
+
+// A track's height, as a multiple of the default for what it shows.
+constexpr float minTrackZoom = 0.5f, maxTrackZoom = 2.5f;
+
+inline float zoomedTrack (float zoom, float wheel)
+{
+    return std::clamp (zoom * std::pow (2.0f, wheel), minTrackZoom, maxTrackZoom);
+}

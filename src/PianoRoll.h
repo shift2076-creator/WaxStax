@@ -24,10 +24,17 @@ public:
 
     bool isDragging() const { return dragging; }
 
-    // Ctrl + wheel zooms the timeline about the cursor; plain wheel scrolls.
+    // Ctrl + wheel zooms the timeline about the cursor, Alt + wheel changes the
+    // height of the track under it; a plain wheel scrolls.
     void mouseWheelMove (const juce::MouseEvent& e, const juce::MouseWheelDetails& wheel) override
     {
         auto* viewport = findParentComponentOfClass<juce::Viewport>();
+
+        if (viewport != nullptr && e.mods.isAltDown())
+        {
+            zoomTrack (e.getEventRelativeTo (this).position.y, wheel.deltaY, *viewport);
+            return;
+        }
 
         if (viewport == nullptr || ! e.mods.isCtrlDown())
         {
@@ -168,8 +175,6 @@ public:
         areaWidth = minWidth;
         areaHeight = minHeight;
 
-        int rows = 0, fixed = 0;
-
         for (auto& lane : lanes)
         {
             lane.lowest = 127;
@@ -183,24 +188,19 @@ public:
 
             lane.lowest = juce::jmax (0, lane.lowest - 1);
             lane.highest = juce::jmin (127, lane.highest + 1);
-
-            rows += lane.views.roll ? lane.highest - lane.lowest + 1 : 0;
-            fixed += laneGap + (lane.views.staff ? lane.staff.height : 0) + (lane.views.guitarTab ? tabHeight (guitarTuning) : 0)
-                   + (lane.views.bassTab ? tabHeight (bassTuning) : 0);
+            lane.rowHeight = juce::roundToInt ((float) defaultRowHeight * lane.zoom);
+            lane.stringGap = juce::roundToInt ((float) defaultStringGap * lane.zoom);
         }
-
-        // Shrink rows to show every lane at once, down to a readable minimum.
-        // Hidden lanes count too, so the others never change size.
-        rowHeight = juce::jlimit (6, 16, (minHeight - fixed) / juce::jmax (1, rows));
 
         int height = 0;
 
         for (auto& lane : lanes)
         {
             lane.top = height;
-            lane.rollHeight = lane.views.roll ? (lane.highest - lane.lowest + 1) * rowHeight : 0;
-            const auto content = lane.rollHeight + (lane.views.staff ? lane.staff.height : 0) + (lane.views.guitarTab ? tabHeight (guitarTuning) : 0)
-                                 + (lane.views.bassTab ? tabHeight (bassTuning) : 0);
+            lane.rollHeight = lane.views.roll ? (lane.highest - lane.lowest + 1) * lane.rowHeight : 0;
+            const auto content = lane.rollHeight + (lane.views.staff ? staffHeight (lane) : 0)
+                                 + (lane.views.guitarTab ? tabHeight (lane, guitarTuning) : 0)
+                                 + (lane.views.bassTab ? tabHeight (lane, bassTuning) : 0);
             lane.height = juce::jmax (minLaneHeight, content);
             lane.shown = juce::roundToInt (slideEase (lane.open) * (float) (lane.height + laneGap));
             height += lane.shown;
@@ -238,7 +238,7 @@ public:
                 if (juce::MidiMessage::isMidiNoteBlack (pitch))
                 {
                     g.setColour (juce::Colour (0xff171a20));
-                    g.fillRect (0, yFor (lane, pitch), getWidth(), rowHeight);
+                    g.fillRect (0, yFor (lane, pitch), getWidth(), lane.rowHeight);
                 }
             }
         }
@@ -279,6 +279,8 @@ private:
         Views views;
         bool hidden = false;
         float open = 1.0f; // slides towards 0 while hidden
+        float zoom = 1.0f; // height, 1 being the default for what it shows
+        int rowHeight = 10, stringGap = 13; // piano roll and tab, set by fit()
         int shown = 0;     // pixels of height on screen, gap included
         StaffView staff;
         int lowest = 127, highest = 0, top = 0, height = 0, rollHeight = 0;
@@ -286,7 +288,8 @@ private:
 
     static constexpr int laneGap = 3;
     static constexpr int minLaneHeight = 76; // room for the name, type and View
-    static constexpr int stringGap = 13;
+    static constexpr int defaultRowHeight = 10; // piano roll, per pitch
+    static constexpr int defaultStringGap = 13; // tab, between strings
     static constexpr float handleSize = 16.0f;
 
     // A closing lane slides up under the one above, and comes back out of it.
@@ -324,9 +327,39 @@ private:
         g.fillPath (handle);
     }
 
-    static int tabHeight (const std::vector<int>& tuning) { return (int) tuning.size() * stringGap + 8; }
+    static int tabHeight (const Lane& lane, const std::vector<int>& tuning)
+    {
+        return (int) tuning.size() * lane.stringGap + 8;
+    }
 
-    static int stringY (int tabTop, int string) { return tabTop + 10 + string * stringGap; }
+    static int stringY (const Lane& lane, int tabTop, int string)
+    {
+        return tabTop + 4 + lane.stringGap / 2 + string * lane.stringGap;
+    }
+
+    static int staffHeight (const Lane& lane) { return juce::roundToInt ((float) lane.staff.height * lane.zoom); }
+
+    // Text in tabs follows the height, within readable limits.
+    static float textScale (const Lane& lane) { return juce::jlimit (0.7f, 1.6f, lane.zoom); }
+
+    // Keeps the spot under the cursor where it is.
+    void zoomTrack (float y, float wheel, juce::Viewport& viewport)
+    {
+        for (auto& lane : lanes)
+        {
+            if (lane.shown <= 0 || y < (float) lane.top || y >= (float) (lane.top + lane.shown))
+                continue;
+
+            const auto within = (y - (float) lane.top) / (float) lane.shown;
+            const auto inView = y - (float) viewport.getViewPositionY();
+
+            lane.zoom = zoomedTrack (lane.zoom, wheel);
+            fit (areaWidth, areaHeight);
+            viewport.setViewPosition (viewport.getViewPositionX(),
+                                      juce::roundToInt ((float) lane.top + within * (float) lane.shown - inView));
+            return;
+        }
+    }
 
     void placeButtons()
     {
@@ -356,12 +389,21 @@ private:
         add (2, "Sheet music", views.staff);
         add (3, "Guitar tab", views.guitarTab);
         add (4, "Bass tab", views.bassTab);
+        menu.addSeparator();
+        menu.addItem (5, "Default height", ! juce::exactlyEqual (lane.zoom, 1.0f));
 
         menu.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (viewButtons[(int) index]),
                             [safe = juce::Component::SafePointer<PianoRoll> (this), index] (int choice)
                             {
                                 if (safe == nullptr || choice == 0 || index >= safe->lanes.size())
                                     return;
+
+                                if (choice == 5)
+                                {
+                                    safe->lanes[index].zoom = 1.0f;
+                                    safe->fit (safe->areaWidth, safe->areaHeight);
+                                    return;
+                                }
 
                                 auto& chosen = safe->lanes[index].views;
                                 auto& flag = choice == 1 ? chosen.roll
@@ -384,22 +426,27 @@ private:
             for (const auto& note : lane.notes)
                 g.fillRoundedRectangle (xFor (note.startBeat), (float) yFor (lane, note.pitch) + 1.0f,
                                         juce::jmax (2.0f, (float) (note.endBeat - note.startBeat) * pixelsPerBeat - 1.0f),
-                                        (float) rowHeight - 1.0f, 2.0f);
+                                        (float) lane.rowHeight - 1.0f, 2.0f);
 
             tabTop += lane.rollHeight;
         }
 
         if (lane.views.staff)
         {
-            lane.staff.paint (g, lane.notes, tabTop, leftWidth, getWidth(), song.beatsPerBar,
-                              [this] (double beat) { return xFor (beat); }, colour);
-            tabTop += lane.staff.height;
+            // Drawn at its natural size, then scaled, so the glyphs keep their shape.
+            const juce::Graphics::ScopedSaveState state (g);
+            const auto zoom = lane.zoom;
+            g.addTransform (juce::AffineTransform::scale (zoom).translated (0.0f, (float) tabTop));
+            lane.staff.paint (g, lane.notes, 0, juce::roundToInt ((float) leftWidth / zoom),
+                              juce::roundToInt ((float) getWidth() / zoom), song.beatsPerBar,
+                              [this, zoom] (double beat) { return xFor (beat) / zoom; }, colour);
+            tabTop += staffHeight (lane);
         }
 
         if (lane.views.guitarTab)
         {
             paintTab (g, lane, lane.guitar, guitarTuning, tabTop, colour);
-            tabTop += tabHeight (guitarTuning);
+            tabTop += tabHeight (lane, guitarTuning);
         }
 
         if (lane.views.bassTab)
@@ -412,9 +459,11 @@ private:
         g.setColour (juce::Colour (0xff6b7385));
 
         for (int string = 0; string < (int) tuning.size(); ++string)
-            g.fillRect (leftWidth, stringY (tabTop, string), getWidth() - leftWidth, 1);
+            g.fillRect (leftWidth, stringY (lane, tabTop, string), getWidth() - leftWidth, 1);
 
-        g.setFont (juce::FontOptions (12.0f, juce::Font::bold));
+        const auto scale = textScale (lane);
+        const auto boxHeight = juce::roundToInt (12.0f * scale);
+        g.setFont (juce::FontOptions (12.0f * scale, juce::Font::bold));
 
         for (size_t i = 0; i < lane.notes.size(); ++i)
         {
@@ -422,21 +471,21 @@ private:
                 continue;
 
             const auto x = juce::roundToInt (xFor (lane.notes[i].startBeat)) + 2;
-            const auto y = stringY (tabTop, positions[i].string) - 6;
-            const auto width = positions[i].fret > 9 ? 16 : 10;
+            const auto y = stringY (lane, tabTop, positions[i].string) - boxHeight / 2;
+            const auto width = juce::roundToInt ((positions[i].fret > 9 ? 16.0f : 10.0f) * scale);
 
             g.setColour (juce::Colour (0xff1d2027));
-            g.fillRect (x, y, width, 12);
+            g.fillRect (x, y, width, boxHeight);
             g.setColour (colour);
-            g.drawText (juce::String (positions[i].fret), x, y, width, 12, juce::Justification::centred);
+            g.drawText (juce::String (positions[i].fret), x, y, width, boxHeight, juce::Justification::centred);
         }
     }
 
     // String names sit where the keys would be.
-    void paintStringNames (juce::Graphics& g, const std::vector<int>& tuning, int tabTop) const
+    void paintStringNames (juce::Graphics& g, const Lane& lane, const std::vector<int>& tuning, int tabTop) const
     {
         g.setColour (juce::Colour (0xffc3c8d3));
-        g.setFont (juce::FontOptions (11.0f));
+        g.setFont (juce::FontOptions (11.0f * juce::jmin (1.3f, textScale (lane))));
 
         for (int string = 0; string < (int) tuning.size(); ++string)
         {
@@ -445,17 +494,30 @@ private:
             if (string == 0 && tuning.size() == 6)
                 name = name.toLowerCase();
 
-            g.drawText (name, -getX() + headerWidth, stringY (tabTop, string) - 6,
-                        keyWidth - 6, 12, juce::Justification::centredRight);
+            g.drawText (name, -getX() + headerWidth, stringY (lane, tabTop, string) - 8,
+                        keyWidth - 6, 16, juce::Justification::centredRight);
         }
     }
 
-    int yFor (const Lane& lane, int pitch) const { return lane.top + (lane.highest - pitch) * rowHeight; }
+    int yFor (const Lane& lane, int pitch) const { return lane.top + (lane.highest - pitch) * lane.rowHeight; }
 
     static juce::Colour colourFor (int lane)
     {
         static const juce::uint32 colours[] { 0xff6fb7ff, 0xffc3a0ff, 0xff6ee0b0, 0xffff9d8a };
         return juce::Colour (colours[lane % 4]);
+    }
+
+    // Scaled with the staff, but never wider than the key column.
+    void paintClefs (juce::Graphics& g, const Lane& lane, int top, int x) const
+    {
+        const juce::Graphics::ScopedSaveState state (g);
+        g.reduceClipRegion (x, top, keyWidth, staffHeight (lane));
+
+        // Shift left as it grows, to keep the clefs (14 to 36) in the column.
+        const auto across = juce::jmin (lane.zoom, 1.8f);
+        const auto shift = (float) x + (float) keyWidth / 2.0f - 25.0f * across;
+        g.addTransform (juce::AffineTransform::scale (across, lane.zoom).translated (shift, (float) top));
+        lane.staff.paintClefs (g, 0, 0);
     }
 
     // Names and keys stay at the left edge of the visible area while scrolling.
@@ -494,13 +556,13 @@ private:
             {
                 const auto black = juce::MidiMessage::isMidiNoteBlack (pitch);
                 g.setColour (juce::Colour (black ? 0xff2b303a : 0xffd5d9e2));
-                g.fillRect (left + headerWidth, yFor (lane, pitch), keyWidth, rowHeight - 1);
+                g.fillRect (left + headerWidth, yFor (lane, pitch), keyWidth, lane.rowHeight - 1);
 
-                if (pitch % 12 == 0)
+                if (pitch % 12 == 0 && lane.rowHeight >= 7)
                 {
                     g.setColour (juce::Colour (0xff15171c));
                     g.drawText (juce::MidiMessage::getMidiNoteName (pitch, true, true, 4),
-                                left + headerWidth, yFor (lane, pitch) - 2, keyWidth - 4, rowHeight + 4,
+                                left + headerWidth, yFor (lane, pitch) - 2, keyWidth - 4, lane.rowHeight + 4,
                                 juce::Justification::centredRight);
                 }
             }
@@ -509,18 +571,18 @@ private:
 
             if (lane.views.staff)
             {
-                lane.staff.paintClefs (g, tabTop, left + headerWidth);
-                tabTop += lane.staff.height;
+                paintClefs (g, lane, tabTop, left + headerWidth);
+                tabTop += staffHeight (lane);
             }
 
             if (lane.views.guitarTab)
             {
-                paintStringNames (g, guitarTuning, tabTop);
-                tabTop += tabHeight (guitarTuning);
+                paintStringNames (g, lane, guitarTuning, tabTop);
+                tabTop += tabHeight (lane, guitarTuning);
             }
 
             if (lane.views.bassTab)
-                paintStringNames (g, bassTuning, tabTop);
+                paintStringNames (g, lane, bassTuning, tabTop);
         }
     }
 
@@ -528,7 +590,6 @@ private:
     std::vector<Lane> lanes;
     juce::OwnedArray<juce::TextButton> viewButtons;
     int areaWidth = 0, areaHeight = 0;
-    int rowHeight = 14;
     double playhead = 0.0;
     float pixelsPerBeat = 48.0f;
     bool dragging = false;
