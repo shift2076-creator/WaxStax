@@ -1,6 +1,7 @@
 #pragma once
 
 #include <juce_gui_basics/juce_gui_basics.h>
+#include "Edit.h"
 #include "Slide.h"
 #include "StaffView.h"
 #include "Tab.h"
@@ -16,7 +17,15 @@ public:
     static constexpr int keyWidth = 44;
     static constexpr int leftWidth = headerWidth + keyWidth;
 
-    explicit PianoRoll (const Song& songToShow) : song (songToShow) {}
+    explicit PianoRoll (Song& songToShow) : song (songToShow) {}
+
+    // Runs a change to the song while nothing else is reading it.
+    std::function<void (const std::function<void()>&)> withSongLocked = [] (const std::function<void()>& change) { change(); };
+
+    // Called after each edit with the notes as they were before it.
+    std::function<void (std::vector<Note>)> onEdited;
+
+    bool editable = true; // off during playback
 
     // Called as the handle on the playing line is dragged.
     std::function<void()> onDragStart, onDragEnd;
@@ -54,8 +63,10 @@ public:
 
     void mouseMove (const juce::MouseEvent& e) override
     {
-        setMouseCursor (overHandle (e.position) ? juce::MouseCursor::LeftRightResizeCursor
-                                                : juce::MouseCursor::NormalCursor);
+        const auto hit = noteAt (e.position);
+        setMouseCursor (overHandle (e.position) || (hit && overEnd (*hit, e.position.x))
+                            ? juce::MouseCursor::LeftRightResizeCursor
+                            : juce::MouseCursor::NormalCursor);
     }
 
     void mouseDown (const juce::MouseEvent& e) override
@@ -64,11 +75,14 @@ public:
 
         if (dragging && onDragStart != nullptr)
             onDragStart();
+
+        if (! dragging)
+            startEdit (e);
     }
 
     void mouseDrag (const juce::MouseEvent& e) override
     {
-        if (! dragging)
+        if (! dragging && ! ghost)
             return;
 
         // Scroll when the mouse nears the edge of the window.
@@ -79,7 +93,13 @@ public:
         }
 
         const auto x = getMouseXYRelative().x;
-        const auto beat = juce::jlimit (0.0, song.lengthBeats, (double) ((float) x - (float) leftWidth) / pixelsPerBeat);
+        if (ghost)
+        {
+            dragNote (beatAtX ((float) x), (float) getMouseXYRelative().y);
+            return;
+        }
+
+        const auto beat = juce::jlimit (0.0, song.lengthBeats, beatAtX ((float) x));
         setPlayhead (beat);
 
         if (onDrag != nullptr)
@@ -90,6 +110,30 @@ public:
     {
         if (std::exchange (dragging, false) && onDragEnd != nullptr)
             onDragEnd();
+
+        finishEdit();
+    }
+
+    // Removes the selected note, if there is one.
+    void removeSelected()
+    {
+        if (const auto index = selected ? indexOf (song, *selected) : std::nullopt; index && editable)
+            edit ([this, i = *index] { removeNote (song, i); return true; });
+    }
+
+    // Redraws from the song after its notes change, keeping views and heights.
+    void notesChanged()
+    {
+        for (auto& lane : lanes)
+            lane.notes.clear();
+
+        for (const auto& note : song.notes)
+            lanes[(size_t) note.lane].notes.push_back (note);
+
+        for (size_t i = 0; i < lanes.size(); ++i)
+            arrange (lanes[i], i);
+
+        fit (areaWidth, areaHeight);
     }
 
     // Call after the song is replaced: each lane opens by its track name.
@@ -97,6 +141,8 @@ public:
     {
         lanes.assign (song.lanes.size(), {});
         viewButtons.clear();
+        selected.reset();
+        ghost.reset();
 
         for (size_t i = 0; i < lanes.size(); ++i)
         {
@@ -113,13 +159,7 @@ public:
             auto& lane = lanes[i];
             const auto drums = ! lane.notes.empty() && lane.notes.front().channel == 10;
             lane.views = defaultViews (song.lanes[i], drums);
-
-            // Guitar and bass music is written an octave above how it sounds.
-            const auto fretted = lane.views.guitarTab || lane.views.bassTab;
-            lane.staff.layout (lane.notes, song.lanes[i].containsIgnoreCase ("piano"), fretted ? 12 : 0);
-
-            lane.guitar = arrangeTab (lane.notes, guitarTuning);
-            lane.bass = arrangeTab (lane.notes, bassTuning);
+            arrange (lane, i);
         }
     }
 
@@ -177,17 +217,14 @@ public:
 
         for (auto& lane : lanes)
         {
-            lane.lowest = 127;
-            lane.highest = 0;
-
+            // The range only grows, so rows stay put while editing. The spare
+            // rows above and below are room to place new notes.
             for (const auto& note : lane.notes)
             {
-                lane.lowest = juce::jmin (lane.lowest, note.pitch);
-                lane.highest = juce::jmax (lane.highest, note.pitch);
+                lane.lowest = juce::jmax (0, juce::jmin (lane.lowest, note.pitch - sparePitches));
+                lane.highest = juce::jmin (127, juce::jmax (lane.highest, note.pitch + sparePitches));
             }
 
-            lane.lowest = juce::jmax (0, lane.lowest - 1);
-            lane.highest = juce::jmin (127, lane.highest + 1);
             lane.rowHeight = juce::roundToInt ((float) defaultRowHeight * lane.zoom);
             lane.stringGap = juce::roundToInt ((float) defaultStringGap * lane.zoom);
         }
@@ -206,7 +243,8 @@ public:
             height += lane.shown;
         }
 
-        setSize (juce::jmax (minWidth, juce::roundToInt (xFor (song.lengthBeats)) + 40),
+        // Two spare bars after the last note, to write into.
+        setSize (juce::jmax (minWidth, juce::roundToInt (xFor (song.lengthBeats + 2.0 * song.beatsPerBar))),
                  juce::jmax (minHeight, height));
         placeButtons();
         repaint();
@@ -260,6 +298,7 @@ public:
                 continue;
 
             paintNotes (g, lanes[i], colourFor ((int) i));
+            paintEditing (g, (int) i);
             g.setColour (juce::Colour (0xff0e1014));
             g.fillRect (0, lanes[i].top + lanes[i].height, getWidth(), laneGap);
         }
@@ -288,10 +327,219 @@ private:
 
     static constexpr int laneGap = 3;
     static constexpr int minLaneHeight = 76; // room for the name, type and View
+    static constexpr int sparePitches = 3;
     static constexpr int defaultRowHeight = 10; // piano roll, per pitch
     static constexpr juce::uint32 defaultHoldMs = 400;
     static constexpr int defaultStringGap = 13; // tab, between strings
     static constexpr float handleSize = 16.0f;
+
+    static void arrangeStaff (Lane& lane, const juce::String& name)
+    {
+        // Guitar and bass music is written an octave above how it sounds.
+        const auto fretted = lane.views.guitarTab || lane.views.bassTab;
+        lane.staff.layout (lane.notes, name.containsIgnoreCase ("piano"), fretted ? 12 : 0);
+    }
+
+    void arrange (Lane& lane, size_t index)
+    {
+        arrangeStaff (lane, song.lanes[index]);
+        lane.guitar = arrangeTab (lane.notes, guitarTuning);
+        lane.bass = arrangeTab (lane.notes, bassTuning);
+    }
+
+    double beatAtX (float x) const { return (double) (x - (float) leftWidth) / pixelsPerBeat; }
+
+    // The lane whose piano roll is under the point, or -1.
+    int rollAt (juce::Point<float> p) const
+    {
+        const auto x = p.x + (float) getX(); // from the left of the window
+
+        for (size_t i = 0; i < lanes.size(); ++i)
+        {
+            const auto& lane = lanes[i];
+
+            if (editable && x >= (float) leftWidth && lane.views.roll && lane.shown == lane.height + laneGap
+                && p.y >= (float) lane.top && p.y < (float) (lane.top + lane.rollHeight))
+                return (int) i;
+        }
+
+        return -1;
+    }
+
+    static int pitchAt (const Lane& lane, float y)
+    {
+        const auto row = (int) std::floor ((y - (float) lane.top) / (float) lane.rowHeight);
+        return juce::jlimit (lane.lowest, lane.highest, lane.highest - row);
+    }
+
+    std::optional<Note> noteAt (juce::Point<float> p) const
+    {
+        const auto index = rollAt (p);
+
+        if (index < 0)
+            return {};
+
+        const auto pitch = pitchAt (lanes[(size_t) index], p.y);
+
+        for (const auto& note : song.notes)
+            if (note.lane == index && note.pitch == pitch && p.x >= xFor (note.startBeat) && p.x < xFor (note.endBeat))
+                return note;
+
+        return {};
+    }
+
+    // Dragging a note's right end changes its length.
+    bool overEnd (const Note& note, float x) const
+    {
+        const auto end = xFor (note.endBeat);
+        return x >= end - juce::jmin (6.0f, (end - xFor (note.startBeat)) / 3.0f);
+    }
+
+    // Right-click removes; left starts moving, resizing or adding a note.
+    void startEdit (const juce::MouseEvent& e)
+    {
+        const auto lane = rollAt (e.position);
+
+        if (lane < 0)
+            return;
+
+        selected = noteAt (e.position);
+        original = selected;
+
+        if (e.mods.isPopupMenu())
+        {
+            removeSelected();
+            return;
+        }
+
+        if (selected)
+        {
+            ghost = selected;
+            resizing = overEnd (*selected, e.position.x);
+            grabbed = beatAtX (e.position.x);
+        }
+        else
+        {
+            // A new note starts on the grid line to the left and lasts a beat.
+            const auto start = std::floor (juce::jmax (0.0, beatAtX (e.position.x)) / minNoteBeats) * minNoteBeats;
+            const auto pitch = pitchAt (lanes[(size_t) lane], e.position.y);
+            ghost = Note { pitch, 1, 0.8f, start, start + 1.0, 0.0, 0.0, lane };
+            resizing = true;
+            grabbed = beatAtX (e.position.x);
+
+            // Stop short of the next note of the same pitch.
+            for (const auto& note : song.notes)
+                if (note.lane == lane && note.pitch == pitch && note.startBeat > start)
+                    ghost->endBeat = juce::jmin (ghost->endBeat, note.startBeat);
+        }
+
+        repaint();
+    }
+
+    void dragNote (double beat, float y)
+    {
+        if (resizing)
+        {
+            // A new note keeps its length until the mouse really moves.
+            if (original || std::abs (beat - grabbed) * pixelsPerBeat > 3.0)
+                ghost->endBeat = juce::jmax (ghost->startBeat + minNoteBeats, snapped (beat));
+        }
+        else
+        {
+            const auto shift = juce::jmax (-original->startBeat, snapped (beat - grabbed));
+            ghost->startBeat = original->startBeat + shift;
+            ghost->endBeat = original->endBeat + shift;
+            ghost->pitch = pitchAt (lanes[(size_t) ghost->lane], y);
+        }
+
+        repaint();
+    }
+
+    void finishEdit()
+    {
+        if (! ghost)
+            return;
+
+        const auto wanted = *ghost;
+        ghost.reset();
+        repaint();
+
+        if (! editable)
+            return;
+
+        if (! original)
+        {
+            edit ([this, &wanted]
+            {
+                const auto added = addNote (song, wanted.lane, wanted.pitch, wanted.startBeat,
+                                            wanted.endBeat - wanted.startBeat);
+
+                if (added)
+                    selected = song.notes[*added];
+
+                return added.has_value();
+            });
+        }
+        else if (wanted.pitch != original->pitch || ! juce::exactlyEqual (wanted.startBeat, original->startBeat)
+                 || ! juce::exactlyEqual (wanted.endBeat, original->endBeat))
+        {
+            if (const auto index = indexOf (song, *original))
+            {
+                edit ([this, &wanted, i = *index]
+                {
+                    const auto changed = changeNote (song, i, wanted.pitch, wanted.startBeat, wanted.endBeat);
+
+                    if (changed)
+                        selected = song.notes[*changed];
+
+                    return changed.has_value();
+                });
+            }
+        }
+    }
+
+    // `change` returns false if it did nothing.
+    void edit (const std::function<bool()>& change)
+    {
+        const auto before = song.notes;
+        bool done = false;
+        withSongLocked ([&] { done = change(); });
+
+        if (! done)
+            return;
+
+        notesChanged();
+
+        if (onEdited != nullptr)
+            onEdited (before);
+    }
+
+    // The selected note is outlined; a note being placed follows the mouse.
+    void paintEditing (juce::Graphics& g, int index) const
+    {
+        const auto& lane = lanes[(size_t) index];
+        const auto box = [this, &lane] (const Note& note)
+        {
+            return juce::Rectangle<float> (xFor (note.startBeat), (float) yFor (lane, note.pitch) + 1.0f,
+                                           juce::jmax (2.0f, (float) (note.endBeat - note.startBeat) * pixelsPerBeat - 1.0f),
+                                           (float) lane.rowHeight - 1.0f);
+        };
+
+        if (! lane.views.roll)
+            return;
+
+        g.setColour (juce::Colours::white);
+
+        if (selected && selected->lane == index)
+            if (const auto i = indexOf (song, *selected))
+                g.drawRoundedRectangle (box (song.notes[*i]), 2.0f, 1.5f);
+
+        if (ghost && ghost->lane == index)
+        {
+            g.setColour (juce::Colours::white.withAlpha (0.35f));
+            g.fillRoundedRectangle (box (*ghost), 2.0f);
+        }
+    }
 
     // A closing lane slides up under the one above, and comes back out of it.
     static int slideOffset (const Lane& lane) { return lane.shown - (lane.height + laneGap); }
@@ -589,8 +837,11 @@ private:
         }
     }
 
-    const Song& song;
+    Song& song;
     std::vector<Lane> lanes;
+    std::optional<Note> selected, original, ghost; // `original` is what is being dragged
+    bool resizing = false;
+    double grabbed = 0.0;
     juce::OwnedArray<juce::TextButton> viewButtons;
     int areaWidth = 0, areaHeight = 0;
     juce::uint32 holdUntil = 0;

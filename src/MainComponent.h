@@ -9,13 +9,52 @@ class MainComponent final : public juce::Component,
                             private juce::Timer
 {
 public:
+    // Runs `then`, first asking if there are changes that would be lost.
+    void confirmDiscard (std::function<void()> then)
+    {
+        if (! history.unsaved())
+        {
+            then();
+            return;
+        }
+
+        juce::AlertWindow::showAsync (juce::MessageBoxOptions()
+                                          .withIconType (juce::MessageBoxIconType::WarningIcon)
+                                          .withTitle ("Unsaved changes")
+                                          .withMessage ("Your changes to " + currentFile.getFileName() + " are not saved.")
+                                          .withButton ("Discard", 1)
+                                          .withButton ("Cancel", 0)
+                                          .withAssociatedComponent (this),
+                                      [then] (int choice)
+                                      {
+                                          if (choice == 1)
+                                              then();
+                                      });
+    }
+
     MainComponent()
     {
-        openButton.onClick = [this] { chooseFile(); };
+        openButton.onClick = [this] { confirmDiscard ([this] { chooseFile(); }); };
         status.setText ("Open a MIDI file to begin.", juce::dontSendNotification);
         view.setViewedComponent (&roll, false);
         playButton.onClick = [this] { togglePlay(); };
         playButton.setEnabled (false);
+        saveButton.onClick = [this] { chooseSaveFile(); };
+        saveButton.setEnabled (false);
+
+        // The audio thread reads the song, so detach it during each edit.
+        roll.withSongLocked = [this] (const std::function<void()>& change)
+        {
+            devices.removeAudioCallback (&player);
+            change();
+            devices.addAudioCallback (&player);
+        };
+        roll.onEdited = [this] (std::vector<Note> before)
+        {
+            history.changed (std::move (before));
+            songEdited();
+        };
+        setWantsKeyboardFocus (true);
 
         // Hold playback while dragging, then carry on from the new spot.
         roll.onDragStart = [this]
@@ -34,6 +73,7 @@ public:
 
         addAndMakeVisible (openButton);
         addAndMakeVisible (playButton);
+        addAndMakeVisible (saveButton);
         addAndMakeVisible (status);
         addAndMakeVisible (view);
         setSize (960, 600);
@@ -51,13 +91,103 @@ public:
         openButton.setBounds (bar.removeFromLeft (90));
         bar.removeFromLeft (8);
         playButton.setBounds (bar.removeFromLeft (90));
+        bar.removeFromLeft (8);
+        saveButton.setBounds (bar.removeFromLeft (90));
         bar.removeFromLeft (12);
         status.setBounds (bar);
         view.setBounds (area);
         fitRoll();
     }
 
-private:
+    // Delete, Ctrl+Z, Ctrl+Shift+Z or Ctrl+Y, and Ctrl+S.
+    bool keyPressed (const juce::KeyPress& key) override
+    {
+        const auto command = key.getModifiers().isCommandDown();
+        const auto shift = key.getModifiers().isShiftDown();
+        const auto letter = juce::CharacterFunctions::toLowerCase ((juce::juce_wchar) key.getKeyCode());
+
+        if (key.isKeyCode (juce::KeyPress::deleteKey) || key.isKeyCode (juce::KeyPress::backspaceKey))
+            roll.removeSelected();
+        else if (command && letter == 'z' && ! shift)
+            undoOrRedo (true);
+        else if (command && (letter == 'y' || (letter == 'z' && shift)))
+            undoOrRedo (false);
+        else if (command && letter == 's' && saveButton.isEnabled())
+            chooseSaveFile();
+        else
+            return false;
+
+        return true;
+    }
+
+    void undoOrRedo (bool undo)
+    {
+        if (player.isPlaying())
+            return;
+
+        bool done = false;
+        roll.withSongLocked ([&] { done = undo ? history.undo (song) : history.redo (song); });
+
+        if (done)
+        {
+            roll.notesChanged();
+            songEdited();
+        }
+    }
+
+    // A star marks changes not yet saved.
+    void songEdited()
+    {
+        status.setText (currentFile.getFileName() + (history.unsaved() ? " *" : ""), juce::dontSendNotification);
+        playButton.setEnabled (! song.notes.empty());
+    }
+
+    void chooseSaveFile()
+    {
+        chooser = std::make_unique<juce::FileChooser> ("Save as MIDI", currentFile, "*.mid;*.midi");
+
+        chooser->launchAsync (juce::FileBrowserComponent::saveMode | juce::FileBrowserComponent::canSelectFiles
+                                  | juce::FileBrowserComponent::warnAboutOverwriting,
+                              [this] (const juce::FileChooser& fc) { save (fc.getResult()); });
+    }
+
+    void save (juce::File file)
+    {
+        if (file == juce::File())
+            return;
+
+        if (file.getFileExtension().isEmpty())
+        {
+            file = file.withFileExtension ("mid");
+
+            // The dialog did not warn about this name, so leave it alone.
+            if (file.exists())
+            {
+                status.setText (file.getFileName() + " exists. Type the full name to replace it.",
+                                juce::dontSendNotification);
+                return;
+            }
+        }
+
+        // Write beside the target first, so a failure cannot damage it.
+        const juce::TemporaryFile temporary (file);
+        auto result = juce::Result::fail ("Could not write the file.");
+
+        if (auto stream = temporary.getFile().createOutputStream())
+            result = saveMidi (song, *stream);
+
+        if (result.failed() || ! temporary.overwriteTargetFileWithTemporary())
+        {
+            status.setText ("Could not save " + file.getFileName(), juce::dontSendNotification);
+            return;
+        }
+
+        currentFile = file;
+        rememberFolder (settings, file);
+        history.markSaved();
+        songEdited();
+    }
+
     void togglePlay()
     {
         if (audioError.isNotEmpty() || devices.getCurrentAudioDevice() == nullptr)
@@ -76,6 +206,7 @@ private:
     {
         const auto playing = player.isPlaying();
         playButton.setButtonText (playing ? "Stop" : "Play");
+        roll.editable = ! playing && ! roll.isDragging();
 
         // Dragging the line during playback stays in play mode.
         roll.showPlayingLanes (playing || (roll.isDragging() && resumeAfterDrag));
@@ -148,6 +279,9 @@ private:
 
         if (result.wasOk())
         {
+            currentFile = file;
+            history.clear();
+            saveButton.setEnabled (true);
             roll.songChanged();
             fitRoll();
             view.setViewPosition (0, 0);
@@ -156,6 +290,8 @@ private:
 
     juce::PropertiesFile settings { settingsOptions() };
     Song song;
+    History history;
+    juce::File currentFile;
     PianoRoll roll { song };
     Player player { song };
     juce::AudioDeviceManager devices;
@@ -164,6 +300,7 @@ private:
     juce::Viewport view;
     juce::TextButton openButton { "Open..." };
     juce::TextButton playButton { "Play" };
+    juce::TextButton saveButton { "Save as..." };
     juce::Label status;
     std::unique_ptr<juce::FileChooser> chooser;
 };

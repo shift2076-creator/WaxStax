@@ -14,6 +14,8 @@ public:
         setVisible (true);
     }
 
+    MainComponent& content() { return *static_cast<MainComponent*> (getContentComponent()); }
+
     void closeButtonPressed() override
     {
         juce::JUCEApplication::getInstance()->systemRequestedQuit();
@@ -28,6 +30,14 @@ public:
 
     void initialise (const juce::String&) override { window = std::make_unique<MainWindow> (getApplicationName()); }
     void shutdown() override                       { window.reset(); }
+
+    void systemRequestedQuit() override
+    {
+        if (window != nullptr)
+            window->content().confirmDiscard ([] { JUCEApplication::quit(); });
+        else
+            quit();
+    }
 
 private:
     std::unique_ptr<MainWindow> window;
