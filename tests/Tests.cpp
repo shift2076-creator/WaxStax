@@ -314,8 +314,12 @@ static void testRemote()
     CHECK (ask ("POST", "/api/command", "123456", "play\nstop").contains ("200"));
     CHECK (commands.size() == 2 && commands[1] == "stop" && remote.seenWithin (1000));
 
+    // A paired tablet's polling must not reset the count of wrong guesses.
     for (int i = 0; i < 10; ++i)
+    {
+        ask ("GET", "/api/state", "123456");
         ask ("GET", "/api/state", "000000");
+    }
 
     CHECK (ask ("GET", "/api/state", "123456").contains ("403"));
 

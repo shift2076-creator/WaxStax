@@ -154,7 +154,6 @@ std::string Remote::respond (const HttpRequest& request)
         return httpResponse ("401 Unauthorized", "text/plain", "Wrong code");
     }
 
-    wrongCodes = 0;
     lastSeen = juce::jmax ((juce::uint32) 1, juce::Time::getMillisecondCounter());
 
     if (isCommand)
