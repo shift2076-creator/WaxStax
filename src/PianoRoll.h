@@ -1,6 +1,7 @@
 #pragma once
 
 #include <juce_gui_basics/juce_gui_basics.h>
+#include "Slide.h"
 #include "StaffView.h"
 #include "Tab.h"
 #include "Views.h"
@@ -127,10 +128,9 @@ public:
 
         const auto from = viewport->getViewPositionX() / (double) pixelsPerBeat;
         const auto to = from + juce::jmax (0, viewport->getViewWidth() - leftWidth) / (double) pixelsPerBeat;
-        std::vector<bool> hide (lanes.size(), false);
-
         if (playing)
         {
+            std::vector<bool> hide (lanes.size(), false);
             bool any = false;
 
             for (size_t i = 0; i < lanes.size(); ++i)
@@ -139,19 +139,26 @@ public:
                 any = any || ! hide[i];
             }
 
-            if (! any)
-                return;
+            for (size_t i = 0; any && i < lanes.size(); ++i)
+                lanes[i].hidden = hide[i];
         }
-
-        bool changed = false;
-
-        for (size_t i = 0; i < lanes.size(); ++i)
+        else
         {
-            changed = changed || lanes[i].hidden != hide[i];
-            lanes[i].hidden = hide[i];
+            for (auto& lane : lanes)
+                lane.hidden = false;
         }
 
-        if (changed)
+        // Called on every timer tick, which also moves the slide along.
+        bool moving = false;
+
+        for (auto& lane : lanes)
+        {
+            const auto next = slideStep (lane.open, lane.hidden);
+            moving = moving || ! juce::exactlyEqual (next, lane.open);
+            lane.open = next;
+        }
+
+        if (moving)
             fit (areaWidth, areaHeight);
     }
 
@@ -176,8 +183,6 @@ public:
 
             lane.lowest = juce::jmax (0, lane.lowest - 1);
             lane.highest = juce::jmin (127, lane.highest + 1);
-            if (lane.hidden)
-                continue;
 
             rows += lane.views.roll ? lane.highest - lane.lowest + 1 : 0;
             fixed += laneGap + (lane.views.staff ? lane.staff.height : 0) + (lane.views.guitarTab ? tabHeight (guitarTuning) : 0)
@@ -185,6 +190,7 @@ public:
         }
 
         // Shrink rows to show every lane at once, down to a readable minimum.
+        // Hidden lanes count too, so the others never change size.
         rowHeight = juce::jlimit (6, 16, (minHeight - fixed) / juce::jmax (1, rows));
 
         int height = 0;
@@ -192,15 +198,12 @@ public:
         for (auto& lane : lanes)
         {
             lane.top = height;
-
-            if (lane.hidden)
-                continue;
-
             lane.rollHeight = lane.views.roll ? (lane.highest - lane.lowest + 1) * rowHeight : 0;
             const auto content = lane.rollHeight + (lane.views.staff ? lane.staff.height : 0) + (lane.views.guitarTab ? tabHeight (guitarTuning) : 0)
                                  + (lane.views.bassTab ? tabHeight (bassTuning) : 0);
             lane.height = juce::jmax (minLaneHeight, content);
-            height += lane.height + laneGap;
+            lane.shown = juce::roundToInt (slideEase (lane.open) * (float) (lane.height + laneGap));
+            height += lane.shown;
         }
 
         setSize (juce::jmax (minWidth, juce::roundToInt (xFor (song.lengthBeats)) + 40),
@@ -225,7 +228,12 @@ public:
 
         for (const auto& lane : lanes)
         {
-            for (int pitch = lane.lowest; ! lane.hidden && lane.views.roll && pitch <= lane.highest; ++pitch)
+            const juce::Graphics::ScopedSaveState state (g);
+
+            if (! clipToLane (g, lane))
+                continue;
+
+            for (int pitch = lane.lowest; lane.views.roll && pitch <= lane.highest; ++pitch)
             {
                 if (juce::MidiMessage::isMidiNoteBlack (pitch))
                 {
@@ -245,14 +253,15 @@ public:
         }
 
         for (size_t i = 0; i < lanes.size(); ++i)
-            if (! lanes[i].hidden)
-                paintNotes (g, lanes[i], colourFor ((int) i));
-
-        for (const auto& lane : lanes)
         {
+            const juce::Graphics::ScopedSaveState state (g);
+
+            if (! clipToLane (g, lanes[i]))
+                continue;
+
+            paintNotes (g, lanes[i], colourFor ((int) i));
             g.setColour (juce::Colour (0xff0e1014));
-            if (! lane.hidden)
-                g.fillRect (0, lane.top + lane.height, getWidth(), laneGap);
+            g.fillRect (0, lanes[i].top + lanes[i].height, getWidth(), laneGap);
         }
 
         g.setColour (juce::Colour (0xffffb84d));
@@ -269,6 +278,8 @@ private:
         std::vector<TabPosition> guitar, bass;
         Views views;
         bool hidden = false;
+        float open = 1.0f; // slides towards 0 while hidden
+        int shown = 0;     // pixels of height on screen, gap included
         StaffView staff;
         int lowest = 127, highest = 0, top = 0, height = 0, rollHeight = 0;
     };
@@ -277,6 +288,19 @@ private:
     static constexpr int minLaneHeight = 76; // room for the name, type and View
     static constexpr int stringGap = 13;
     static constexpr float handleSize = 16.0f;
+
+    // A closing lane slides up under the one above, and comes back out of it.
+    static int slideOffset (const Lane& lane) { return lane.shown - (lane.height + laneGap); }
+
+    // Limits painting to the lane's place. False if none of it is on screen.
+    bool clipToLane (juce::Graphics& g, const Lane& lane) const
+    {
+        if (lane.shown <= 0 || ! g.reduceClipRegion (0, lane.top, getWidth(), lane.shown))
+            return false;
+
+        g.setOrigin (0, slideOffset (lane));
+        return true;
+    }
 
     // The handle stays at the top of the visible area.
     bool overHandle (juce::Point<float> p) const
@@ -309,8 +333,9 @@ private:
         for (int i = 0; i < viewButtons.size(); ++i)
         {
             const auto& lane = lanes[(size_t) i];
-            viewButtons[i]->setVisible (! lane.hidden);
-            viewButtons[i]->setBounds (-getX() + headerWidth - 52, lane.top + 52, 46, 20);
+            const auto y = 52 + slideOffset (lane);
+            viewButtons[i]->setVisible (y >= 0); // never over the lane above
+            viewButtons[i]->setBounds (-getX() + headerWidth - 52, lane.top + y, 46, 20);
         }
     }
 
@@ -442,7 +467,9 @@ private:
         {
             const auto& lane = lanes[i];
 
-            if (lane.hidden)
+            const juce::Graphics::ScopedSaveState state (g);
+
+            if (! clipToLane (g, lane))
                 continue;
 
             g.setColour (juce::Colour (0xff1d2027));

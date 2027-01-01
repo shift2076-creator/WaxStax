@@ -1,5 +1,6 @@
 #include "LastFolder.h"
 #include "Player.h"
+#include "Slide.h"
 #include "Synth.h"
 #include "Notation.h"
 #include "Tab.h"
@@ -235,6 +236,21 @@ static void testHasNotesBetween()
     CHECK (! hasNotesBetween (notes, 8.0, 12.0));
 }
 
+static void testSlide()
+{
+    float open = 1.0f;
+
+    for (int tick = 0; tick < 13; ++tick)
+        open = slideStep (open, true);
+
+    CHECK (near (open, 0.0));
+    CHECK (near (slideStep (open, false), 1.0 / 12.0));
+    CHECK (near (slideStep (1.0f, false), 1.0));
+    CHECK (near (slideEase (0.0f), 0.0));
+    CHECK (near (slideEase (0.5f), 0.5));
+    CHECK (near (slideEase (1.0f), 1.0));
+}
+
 int main()
 {
     testHasNotesBetween();
@@ -245,6 +261,7 @@ int main()
     testNotation();
     testDefaultViews();
     testArrangeTab();
+    testSlide();
     testLoadMidi();
     testLanes();
     testRenderSong();
