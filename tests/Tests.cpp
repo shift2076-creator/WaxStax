@@ -56,10 +56,48 @@ static void testLoadMidi()
     CHECK (song.notes.size() == 2);
 }
 
+// The same pitch on two tracks, and two channels sharing one track.
+static void testLanes()
+{
+    juce::MidiMessageSequence first, second;
+    first.addEvent (juce::MidiMessage::textMetaEvent (3, "Guitar"), 0);
+    first.addEvent (juce::MidiMessage::noteOn (1, 60, 0.8f), 0);
+    first.addEvent (juce::MidiMessage::noteOff (1, 60), 480);
+
+    for (int channel : { 2, 3 })
+    {
+        second.addEvent (juce::MidiMessage::noteOn (channel, 60, 0.8f), 0);
+        second.addEvent (juce::MidiMessage::noteOff (channel, 60), 480);
+    }
+
+    juce::MidiFile file;
+    file.setTicksPerQuarterNote (480);
+    file.addTrack (first);
+    file.addTrack (second);
+
+    juce::MemoryOutputStream out;
+    file.writeTo (out);
+    juce::MemoryInputStream in (out.getData(), out.getDataSize(), false);
+    Song song;
+
+    CHECK (loadMidi (in, song).wasOk());
+    CHECK (song.lanes.size() == 3);
+    CHECK (song.notes.size() == 3);
+
+    if (song.lanes.size() != 3 || song.notes.size() != 3)
+        return;
+
+    CHECK (song.lanes[0] == "Guitar");
+    CHECK (song.lanes[1] == "Track 2 ch 2");
+    CHECK (song.lanes[2] == "Track 2 ch 3");
+    CHECK (song.notes[0].lane == 0);
+    CHECK (song.notes[2].lane == 2);
+}
+
 static void testRenderSong()
 {
     Song song;
-    song.notes.push_back ({ 69, 1, 1.0f, 1.0, 2.0, 0.5, 1.0 });
+    song.notes.push_back ({ 69, 1, 1.0f, 1.0, 2.0, 0.5, 1.0, 0 });
 
     const auto peak = [&song] (std::int64_t start)
     {
@@ -82,6 +120,7 @@ static void testRenderSong()
 int main()
 {
     testLoadMidi();
+    testLanes();
     testRenderSong();
     return failures == 0 ? 0 : 1;
 }

@@ -12,11 +12,13 @@ struct Note
     float velocity = 0.0f;
     double startBeat = 0.0, endBeat = 0.0;
     double startSeconds = 0.0, endSeconds = 0.0;
+    int lane = 0; // index into Song::lanes
 };
 
 struct Song
 {
     std::vector<Note> notes;
+    std::vector<juce::String> lanes; // one name per file track and channel
     double beatsPerBar = 4.0;
     double lengthBeats = 0.0;
     double lengthSeconds = 0.0;

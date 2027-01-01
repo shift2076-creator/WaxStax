@@ -1,5 +1,6 @@
 #include "Song.h"
 #include <algorithm>
+#include <map>
 
 double Song::beatAt (double seconds) const
 {
@@ -37,6 +38,9 @@ juce::Result loadMidi (juce::InputStream& stream, Song& song)
     {
         const auto& inTicks = *ticks.getTrack (t);
         const auto& inSeconds = *seconds.getTrack (t);
+        const auto firstLane = loaded.lanes.size();
+        std::map<int, int> laneForChannel;
+        juce::String name;
 
         for (int i = 0; i < inTicks.getNumEvents(); ++i)
         {
@@ -47,8 +51,16 @@ juce::Result loadMidi (juce::InputStream& stream, Song& song)
             if (message.isTempoMetaEvent())
                 loaded.timeMap.emplace_back (onSeconds->message.getTimeStamp(), message.getTimeStamp() / ticksPerBeat);
 
+            if (message.isTrackNameEvent() && name.isEmpty())
+                name = message.getTextFromTextMetaEvent().trim();
+
             if (! message.isNoteOn() || on->noteOffObject == nullptr)
                 continue;
+
+            const auto lane = laneForChannel.emplace (message.getChannel(), (int) loaded.lanes.size());
+
+            if (lane.second)
+                loaded.lanes.emplace_back();
 
             const Note note { message.getNoteNumber(),
                               message.getChannel(),
@@ -56,13 +68,24 @@ juce::Result loadMidi (juce::InputStream& stream, Song& song)
                               message.getTimeStamp() / ticksPerBeat,
                               on->noteOffObject->message.getTimeStamp() / ticksPerBeat,
                               onSeconds->message.getTimeStamp(),
-                              onSeconds->noteOffObject->message.getTimeStamp() };
+                              onSeconds->noteOffObject->message.getTimeStamp(),
+                              lane.first->second };
 
             loaded.notes.push_back (note);
             loaded.timeMap.emplace_back (note.startSeconds, note.startBeat);
             loaded.timeMap.emplace_back (note.endSeconds, note.endBeat);
             loaded.lengthBeats = juce::jmax (loaded.lengthBeats, note.endBeat);
             loaded.lengthSeconds = juce::jmax (loaded.lengthSeconds, note.endSeconds);
+        }
+
+        // Named after the track; the channel tells apart lanes sharing one.
+        for (const auto& [channel, lane] : laneForChannel)
+        {
+            auto& label = loaded.lanes[(size_t) lane];
+            label = name.isNotEmpty() ? name : "Track " + juce::String ((int) firstLane + 1);
+
+            if (laneForChannel.size() > 1)
+                label << " ch " << channel;
         }
     }
 
