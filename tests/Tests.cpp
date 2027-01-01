@@ -1,4 +1,5 @@
 #include "Synth.h"
+#include "Tab.h"
 #include <cmath>
 #include <iostream>
 #include <vector>
@@ -117,8 +118,29 @@ static void testRenderSong()
     CHECK (peak (6000) <= 0.0f);
 }
 
+static void testArrangeTab()
+{
+    const auto note = [] (int pitch, double start)
+    {
+        return Note { pitch, 1, 1.0f, start, start + 1.0, start, start + 1.0, 0 };
+    };
+
+    // An open C chord, listed high to low, then a note below the guitar.
+    const std::vector<Note> chord { note (64, 0.0), note (60, 0.0), note (55, 0.0), note (52, 0.0), note (48, 0.0), note (30, 1.0) };
+    const auto tab = arrangeTab (chord, guitarTuning);
+
+    const int strings[] { 0, 1, 2, 3, 4 }, frets[] { 0, 1, 0, 2, 3 };
+
+    for (size_t i = 0; i < 5; ++i)
+        CHECK (tab[i].string == strings[i] && tab[i].fret == frets[i]);
+
+    CHECK (tab[5].string == -1);
+    CHECK (arrangeTab (chord, bassTuning)[5].string == 3);
+}
+
 int main()
 {
+    testArrangeTab();
     testLoadMidi();
     testLanes();
     testRenderSong();

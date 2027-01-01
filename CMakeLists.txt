@@ -13,7 +13,7 @@ FetchContent_MakeAvailable(JUCE)
 
 juce_add_gui_app(WaxStax PRODUCT_NAME "WaxStax")
 
-target_sources(WaxStax PRIVATE src/Main.cpp src/Song.cpp src/Synth.cpp)
+target_sources(WaxStax PRIVATE src/Main.cpp src/Song.cpp src/Synth.cpp src/Tab.cpp)
 
 target_compile_definitions(WaxStax PRIVATE
     JUCE_WEB_BROWSER=0
@@ -28,7 +28,7 @@ target_link_libraries(WaxStax
 
 enable_testing()
 juce_add_console_app(WaxStaxTests)
-target_sources(WaxStaxTests PRIVATE tests/Tests.cpp src/Song.cpp src/Synth.cpp)
+target_sources(WaxStaxTests PRIVATE tests/Tests.cpp src/Song.cpp src/Synth.cpp src/Tab.cpp)
 target_include_directories(WaxStaxTests PRIVATE src)
 target_compile_definitions(WaxStaxTests PRIVATE JUCE_WEB_BROWSER=0 JUCE_USE_CURL=0)
 target_link_libraries(WaxStaxTests
