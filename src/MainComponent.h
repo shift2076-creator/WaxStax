@@ -5,6 +5,7 @@
 #include "LastFolder.h"
 #include "PianoRoll.h"
 #include "Player.h"
+#include "Ruler.h"
 
 class MainComponent final : public juce::Component,
                             private juce::Timer
@@ -56,7 +57,17 @@ public:
             songEdited();
         };
         setWantsKeyboardFocus (true);
-        roll.onViewChanged = [this] { infoBar.repaint(); };
+        roll.onViewChanged = [this]
+        {
+            infoBar.repaint();
+            ruler.repaint();
+        };
+        ruler.onMarked = [this] (std::optional<Bars> bars)
+        {
+            loopBars = bars;
+            loopOn = loopOn && bars.has_value();
+            applyLoop();
+        };
 
         // Hold playback while dragging, then carry on from the new spot.
         roll.onDragStart = [this]
@@ -78,6 +89,7 @@ public:
         addAndMakeVisible (saveButton);
         addAndMakeVisible (status);
         addAndMakeVisible (infoBar);
+        addAndMakeVisible (ruler);
         addAndMakeVisible (view);
         setSize (960, 600);
         startTimerHz (30);
@@ -99,11 +111,12 @@ public:
         bar.removeFromLeft (12);
         status.setBounds (bar);
         infoBar.setBounds (area.removeFromTop (24));
+        ruler.setBounds (area.removeFromTop (18));
         view.setBounds (area);
         fitRoll();
     }
 
-    // Delete, Ctrl+Z, Ctrl+Shift+Z or Ctrl+Y, and Ctrl+S.
+    // Delete, Ctrl+Z, Ctrl+Shift+Z or Ctrl+Y, Ctrl+S, and L to loop.
     bool keyPressed (const juce::KeyPress& key) override
     {
         const auto command = key.getModifiers().isCommandDown();
@@ -118,10 +131,41 @@ public:
             undoOrRedo (false);
         else if (command && letter == 's' && saveButton.isEnabled())
             chooseSaveFile();
+        else if (! command && letter == 'l')
+            toggleLoop();
         else
             return false;
 
         return true;
+    }
+
+    // Turning the loop on with nothing marked takes the bar being played.
+    void toggleLoop()
+    {
+        if (song.lanes.empty())
+            return;
+
+        loopOn = ! loopOn;
+
+        if (loopOn && ! loopBars)
+        {
+            const auto bar = barAt (song.beatAt (player.seconds()), juce::jmax (1.0, song.beatsPerBar));
+            loopBars = Bars { bar, bar };
+        }
+
+        applyLoop();
+    }
+
+    void applyLoop()
+    {
+        const auto bar = juce::jmax (1.0, song.beatsPerBar);
+
+        if (loopOn && loopBars)
+            player.setLoop (song.secondsAt (loopBars->first * bar), song.secondsAt ((loopBars->last + 1) * bar));
+        else
+            player.clearLoop();
+
+        ruler.setLoop (loopBars, loopOn);
     }
 
     void undoOrRedo (bool undo)
@@ -285,6 +329,9 @@ public:
         {
             currentFile = file;
             history.clear();
+            loopBars.reset();
+            loopOn = false;
+            applyLoop();
             saveButton.setEnabled (true);
             roll.songChanged();
             fitRoll();
@@ -298,6 +345,9 @@ public:
     juce::File currentFile;
     PianoRoll roll { song };
     InfoBar infoBar { song, roll };
+    Ruler ruler { song, roll };
+    std::optional<Bars> loopBars;
+    bool loopOn = false;
     Player player { song };
     juce::AudioDeviceManager devices;
     juce::String audioError;

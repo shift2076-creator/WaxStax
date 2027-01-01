@@ -1,5 +1,6 @@
 #include "Edit.h"
 #include "LastFolder.h"
+#include "Loop.h"
 #include "Player.h"
 #include "Slide.h"
 #include "Synth.h"
@@ -349,6 +350,38 @@ static void testSeek()
     CHECK (near (player.seconds(), 0.0));
 }
 
+static void testLoop()
+{
+    CHECK (barAt (7.9, 4.0) == 1 && barAt (8.0, 4.0) == 2 && barAt (-1.0, 4.0) == 0);
+    const auto bars = barsBetween (13.0, 2.0, 4.0);
+    CHECK (bars.first == 0 && bars.last == 3);
+
+    Song song;
+    song.lengthSeconds = 1.0;
+    Player player (song);
+    std::vector<float> left (1000);
+    float* outputs[] { left.data() };
+    const auto run = [&] { player.audioDeviceIOCallbackWithContext (nullptr, 0, outputs, 1, 1000, {}); };
+
+    // At 44100 Hz a 0.1 s loop is 4410 samples.
+    player.setLoop (0.1, 0.2);
+    player.seek (0.1);
+    player.play();
+
+    for (int block = 0; block < 10; ++block)
+        run();
+
+    CHECK (player.loopCount() == 2);
+    CHECK (player.isPlaying() && player.seconds() >= 0.1 && player.seconds() < 0.2);
+
+    player.clearLoop();
+
+    for (int block = 0; block < 50; ++block)
+        run();
+
+    CHECK (! player.isPlaying()); // runs to the end of the song again
+}
+
 static void testZoom()
 {
     CHECK (near (zoomedScale (48.0, 1.0), 96.0));
@@ -404,6 +437,7 @@ int main()
     testZoom();
     testTrackZoom();
     testSeek();
+    testLoop();
     const juce::ScopedJuceInitialiser_GUI juce; // settings need JUCE running
     testLastFolder();
     testNotation();

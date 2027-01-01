@@ -15,13 +15,28 @@ public:
     // Carries on from the current position, or starts over from the end.
     void play()
     {
-        if (seconds() >= song.lengthSeconds)
+        if (seconds() >= song.lengthSeconds && ! looping)
             position = 0;
 
         playing = true;
     }
 
     void pause() { playing = false; }
+
+    // While on, playback goes back to `from` on reaching `to`.
+    void setLoop (double fromSeconds, double toSeconds)
+    {
+        const auto rate = sampleRate.load();
+        looping = false;
+        loopStart = (std::int64_t) (fromSeconds * rate);
+        loopEnd = (std::int64_t) (toSeconds * rate);
+        looping = loopEnd > loopStart;
+    }
+
+    void clearLoop() { looping = false; }
+
+    // How many times playback has gone back round the loop.
+    int loopCount() const { return wraps; }
 
     void seek (double toSeconds)
     {
@@ -49,21 +64,40 @@ public:
         if (! playing || numOutputs == 0)
             return;
 
-        const auto start = position.load();
-        renderSong (song, start, sampleRate, outputs[0], numSamples);
+        auto at = position.load();
+
+        // Split the block where the loop turns round.
+        for (int done = 0; done < numSamples;)
+        {
+            const auto inLoop = looping && at < loopEnd;
+            const auto count = inLoop ? (int) juce::jmin ((std::int64_t) (numSamples - done), loopEnd - at)
+                                      : numSamples - done;
+            renderSong (song, at, sampleRate, outputs[0] + done, count);
+            at += count;
+            done += count;
+
+            if (inLoop && at >= loopEnd)
+            {
+                at = loopStart;
+                ++wraps;
+            }
+        }
 
         for (int channel = 1; channel < numOutputs; ++channel)
             juce::FloatVectorOperations::copy (outputs[channel], outputs[0], numSamples);
 
-        position = start + numSamples;
+        position = at;
 
-        if (seconds() >= song.lengthSeconds)
+        // A loop may reach past the last note, so it keeps going.
+        if (! looping && seconds() >= song.lengthSeconds)
             playing = false;
     }
 
 private:
     const Song& song;
-    std::atomic<bool> playing { false };
+    std::atomic<bool> playing { false }, looping { false };
+    std::atomic<std::int64_t> loopStart { 0 }, loopEnd { 0 };
+    std::atomic<int> wraps { 0 };
     std::atomic<std::int64_t> position { 0 };
     std::atomic<double> sampleRate { 44100.0 };
 };
