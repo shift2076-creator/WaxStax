@@ -76,7 +76,9 @@ private:
     {
         const auto playing = player.isPlaying();
         playButton.setButtonText (playing ? "Stop" : "Play");
-        roll.showVisibleLanes(); // follows scrolling, zooming and playback
+
+        // Dragging the line during playback stays in play mode.
+        roll.showPlayingLanes (playing || (roll.isDragging() && resumeAfterDrag));
 
         if (roll.isDragging())
             return;

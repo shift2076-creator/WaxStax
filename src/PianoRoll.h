@@ -115,9 +115,10 @@ public:
         }
     }
 
-    // Only tracks with notes in the visible timeline are shown. Through a
-    // stretch where none has any, the last set stays.
-    void showVisibleLanes()
+    // In play mode only tracks with notes in the visible timeline are shown.
+    // Through a stretch where none has any, the last set stays. Otherwise
+    // every track is shown.
+    void showPlayingLanes (bool playing)
     {
         auto* viewport = findParentComponentOfClass<juce::Viewport>();
 
@@ -128,16 +129,19 @@ public:
         const auto to = from + juce::jmax (0, viewport->getViewWidth() - leftWidth) / (double) pixelsPerBeat;
         std::vector<bool> hide (lanes.size(), false);
 
-        bool any = false;
-
-        for (size_t i = 0; i < lanes.size(); ++i)
+        if (playing)
         {
-            hide[i] = ! hasNotesBetween (lanes[i].notes, from, to);
-            any = any || ! hide[i];
-        }
+            bool any = false;
 
-        if (! any)
-            return;
+            for (size_t i = 0; i < lanes.size(); ++i)
+            {
+                hide[i] = ! hasNotesBetween (lanes[i].notes, from, to);
+                any = any || ! hide[i];
+            }
+
+            if (! any)
+                return;
+        }
 
         bool changed = false;
 
