@@ -1,19 +1,5 @@
 #include <juce_gui_basics/juce_gui_basics.h>
-
-class MainComponent final : public juce::Component
-{
-public:
-    MainComponent() { setSize (960, 600); }
-
-    void paint (juce::Graphics& g) override
-    {
-        g.fillAll (juce::Colour (0xff15171c));
-
-        g.setColour (juce::Colour (0xffe8eaf0));
-        g.setFont (juce::FontOptions (32.0f, juce::Font::bold));
-        g.drawText ("WaxStax", getLocalBounds(), juce::Justification::centred);
-    }
-};
+#include "MainComponent.h"
 
 class MainWindow final : public juce::DocumentWindow
 {
