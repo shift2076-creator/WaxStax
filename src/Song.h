@@ -30,5 +30,15 @@ struct Song
     double secondsAt (double beats) const;
 };
 
+// Whether any note sounds between the two beats.
+inline bool hasNotesBetween (const std::vector<Note>& notes, double from, double to)
+{
+    for (const auto& note : notes)
+        if (note.startBeat < to && note.endBeat > from)
+            return true;
+
+    return false;
+}
+
 // Replaces `song` only when the stream holds a readable MIDI file with notes.
 juce::Result loadMidi (juce::InputStream& stream, Song& song);

@@ -115,6 +115,42 @@ public:
         }
     }
 
+    // Only tracks with notes in the visible timeline are shown. Through a
+    // stretch where none has any, the last set stays.
+    void showVisibleLanes()
+    {
+        auto* viewport = findParentComponentOfClass<juce::Viewport>();
+
+        if (viewport == nullptr)
+            return;
+
+        const auto from = viewport->getViewPositionX() / (double) pixelsPerBeat;
+        const auto to = from + juce::jmax (0, viewport->getViewWidth() - leftWidth) / (double) pixelsPerBeat;
+        std::vector<bool> hide (lanes.size(), false);
+
+        bool any = false;
+
+        for (size_t i = 0; i < lanes.size(); ++i)
+        {
+            hide[i] = ! hasNotesBetween (lanes[i].notes, from, to);
+            any = any || ! hide[i];
+        }
+
+        if (! any)
+            return;
+
+        bool changed = false;
+
+        for (size_t i = 0; i < lanes.size(); ++i)
+        {
+            changed = changed || lanes[i].hidden != hide[i];
+            lanes[i].hidden = hide[i];
+        }
+
+        if (changed)
+            fit (areaWidth, areaHeight);
+    }
+
     // Sizes the view to the song, filling at least the given area.
     void fit (int minWidth, int minHeight)
     {
@@ -136,6 +172,9 @@ public:
 
             lane.lowest = juce::jmax (0, lane.lowest - 1);
             lane.highest = juce::jmin (127, lane.highest + 1);
+            if (lane.hidden)
+                continue;
+
             rows += lane.views.roll ? lane.highest - lane.lowest + 1 : 0;
             fixed += laneGap + (lane.views.staff ? lane.staff.height : 0) + (lane.views.guitarTab ? tabHeight (guitarTuning) : 0)
                    + (lane.views.bassTab ? tabHeight (bassTuning) : 0);
@@ -149,6 +188,10 @@ public:
         for (auto& lane : lanes)
         {
             lane.top = height;
+
+            if (lane.hidden)
+                continue;
+
             lane.rollHeight = lane.views.roll ? (lane.highest - lane.lowest + 1) * rowHeight : 0;
             const auto content = lane.rollHeight + (lane.views.staff ? lane.staff.height : 0) + (lane.views.guitarTab ? tabHeight (guitarTuning) : 0)
                                  + (lane.views.bassTab ? tabHeight (bassTuning) : 0);
@@ -178,7 +221,7 @@ public:
 
         for (const auto& lane : lanes)
         {
-            for (int pitch = lane.lowest; lane.views.roll && pitch <= lane.highest; ++pitch)
+            for (int pitch = lane.lowest; ! lane.hidden && lane.views.roll && pitch <= lane.highest; ++pitch)
             {
                 if (juce::MidiMessage::isMidiNoteBlack (pitch))
                 {
@@ -198,12 +241,14 @@ public:
         }
 
         for (size_t i = 0; i < lanes.size(); ++i)
-            paintNotes (g, lanes[i], colourFor ((int) i));
+            if (! lanes[i].hidden)
+                paintNotes (g, lanes[i], colourFor ((int) i));
 
         for (const auto& lane : lanes)
         {
             g.setColour (juce::Colour (0xff0e1014));
-            g.fillRect (0, lane.top + lane.height, getWidth(), laneGap);
+            if (! lane.hidden)
+                g.fillRect (0, lane.top + lane.height, getWidth(), laneGap);
         }
 
         g.setColour (juce::Colour (0xffffb84d));
@@ -219,6 +264,7 @@ private:
         std::vector<Note> notes;
         std::vector<TabPosition> guitar, bass;
         Views views;
+        bool hidden = false;
         StaffView staff;
         int lowest = 127, highest = 0, top = 0, height = 0, rollHeight = 0;
     };
@@ -257,7 +303,11 @@ private:
     void placeButtons()
     {
         for (int i = 0; i < viewButtons.size(); ++i)
-            viewButtons[i]->setBounds (-getX() + headerWidth - 52, lanes[(size_t) i].top + 52, 46, 20);
+        {
+            const auto& lane = lanes[(size_t) i];
+            viewButtons[i]->setVisible (! lane.hidden);
+            viewButtons[i]->setBounds (-getX() + headerWidth - 52, lane.top + 52, 46, 20);
+        }
     }
 
     void showViewMenu (size_t index)
@@ -387,6 +437,9 @@ private:
         for (size_t i = 0; i < lanes.size(); ++i)
         {
             const auto& lane = lanes[i];
+
+            if (lane.hidden)
+                continue;
 
             g.setColour (juce::Colour (0xff1d2027));
             g.fillRect (left, lane.top, leftWidth, lane.height); // hides what scrolls under

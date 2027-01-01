@@ -76,8 +76,12 @@ private:
     {
         const auto playing = player.isPlaying();
         playButton.setButtonText (playing ? "Stop" : "Play");
+        roll.showVisibleLanes(); // follows scrolling, zooming and playback
 
-        if (roll.isDragging() || (! playing && ! wasPlaying))
+        if (roll.isDragging())
+            return;
+
+        if (! playing && ! wasPlaying)
             return;
 
         wasPlaying = playing;

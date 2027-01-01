@@ -225,8 +225,19 @@ static void testZoom()
     CHECK (near (zoomedScroll (0.0, 300.0, left, 48.0, 24.0), 0.0)); // cannot scroll before the start
 }
 
+static void testHasNotesBetween()
+{
+    const std::vector<Note> notes { { 60, 1, 1.0f, 4.0, 8.0, 2.0, 4.0, 0 } };
+
+    CHECK (! hasNotesBetween (notes, 0.0, 4.0)); // starts as the window ends
+    CHECK (hasNotesBetween (notes, 0.0, 4.5));
+    CHECK (hasNotesBetween (notes, 5.0, 6.0));   // held across the window
+    CHECK (! hasNotesBetween (notes, 8.0, 12.0));
+}
+
 int main()
 {
+    testHasNotesBetween();
     testZoom();
     testSeek();
     const juce::ScopedJuceInitialiser_GUI juce; // settings need JUCE running
