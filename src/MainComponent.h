@@ -1,6 +1,7 @@
 #pragma once
 
 #include <juce_gui_basics/juce_gui_basics.h>
+#include "LastFolder.h"
 #include "PianoRoll.h"
 #include "Player.h"
 
@@ -86,15 +87,29 @@ private:
     void chooseFile()
     {
         chooser = std::make_unique<juce::FileChooser> ("Open a MIDI file",
-                                                       juce::File::getSpecialLocation (juce::File::userHomeDirectory),
+                                                       lastFolder (settings),
                                                        "*.mid;*.midi");
 
         chooser->launchAsync (juce::FileBrowserComponent::openMode | juce::FileBrowserComponent::canSelectFiles,
                               [this] (const juce::FileChooser& fc)
                               {
-                                  if (fc.getResult() != juce::File())
-                                      open (fc.getResult());
+                                  if (fc.getResult() == juce::File())
+                                      return;
+
+                                  rememberFolder (settings, fc.getResult());
+                                  open (fc.getResult());
                               });
+    }
+
+    // Saved in ~/.config/WaxStax.
+    static juce::PropertiesFile::Options settingsOptions()
+    {
+        juce::PropertiesFile::Options options;
+        options.applicationName = "WaxStax";
+        options.filenameSuffix = ".settings";
+        options.folderName = ".config/WaxStax";
+        options.millisecondsBeforeSaving = 0;
+        return options;
     }
 
     void open (const juce::File& file)
@@ -120,6 +135,7 @@ private:
         }
     }
 
+    juce::PropertiesFile settings { settingsOptions() };
     Song song;
     PianoRoll roll { song };
     Player player { song };

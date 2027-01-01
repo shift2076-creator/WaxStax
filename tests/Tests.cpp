@@ -1,3 +1,4 @@
+#include "LastFolder.h"
 #include "Synth.h"
 #include "Notation.h"
 #include "Tab.h"
@@ -165,8 +166,32 @@ static void testDefaultViews()
     CHECK (defaultViews ("Lead", true).roll); // drums stay on the roll
 }
 
+static void testLastFolder()
+{
+    const auto temp = juce::File::getSpecialLocation (juce::File::tempDirectory);
+    const juce::TemporaryFile file (".settings");
+    const auto home = juce::File::getSpecialLocation (juce::File::userHomeDirectory);
+
+    juce::PropertiesFile::Options options;
+    options.millisecondsBeforeSaving = 0;
+
+    {
+        juce::PropertiesFile settings (file.getFile(), options);
+        CHECK (lastFolder (settings) == home);
+        rememberFolder (settings, temp.getChildFile ("song.mid"));
+    }
+
+    juce::PropertiesFile settings (file.getFile(), options); // as after a restart
+    CHECK (lastFolder (settings) == temp);
+
+    rememberFolder (settings, temp.getChildFile ("gone/song.mid"));
+    CHECK (lastFolder (settings) == home);
+}
+
 int main()
 {
+    const juce::ScopedJuceInitialiser_GUI juce; // settings need JUCE running
+    testLastFolder();
     testNotation();
     testDefaultViews();
     testArrangeTab();
