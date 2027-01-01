@@ -46,7 +46,7 @@ juce::Result loadMidi (juce::InputStream& stream, Song& song)
     seconds.convertTimestampTicksToSeconds();
 
     Song loaded;
-    loaded.timeMap.emplace_back (0.0, 0.0);
+    std::vector<std::pair<double, double>> tempos; // (beat, seconds per beat)
 
     for (int t = 0; t < ticks.getNumTracks(); ++t)
     {
@@ -63,7 +63,7 @@ juce::Result loadMidi (juce::InputStream& stream, Song& song)
             const auto& message = on->message;
 
             if (message.isTempoMetaEvent())
-                loaded.timeMap.emplace_back (onSeconds->message.getTimeStamp(), message.getTimeStamp() / ticksPerBeat);
+                tempos.emplace_back (message.getTimeStamp() / ticksPerBeat, message.getTempoSecondsPerQuarterNote());
 
             if (message.isTrackNameEvent() && name.isEmpty())
                 name = message.getTextFromTextMetaEvent().trim();
@@ -89,8 +89,6 @@ juce::Result loadMidi (juce::InputStream& stream, Song& song)
                               lane.first->second };
 
             loaded.notes.push_back (note);
-            loaded.timeMap.emplace_back (note.startSeconds, note.startBeat);
-            loaded.timeMap.emplace_back (note.endSeconds, note.endBeat);
             loaded.lengthBeats = juce::jmax (loaded.lengthBeats, note.endBeat);
             loaded.lengthSeconds = juce::jmax (loaded.lengthSeconds, note.endSeconds);
         }
@@ -121,7 +119,22 @@ juce::Result loadMidi (juce::InputStream& stream, Song& song)
             loaded.beatsPerBar = numerator * 4.0 / denominator;
     }
 
-    std::sort (loaded.timeMap.begin(), loaded.timeMap.end());
+    // A point at each tempo change, and one far off so that times carry on
+    // past the last note as it is edited. MIDI starts at 120 bpm.
+    std::stable_sort (tempos.begin(), tempos.end(),
+                      [] (const auto& a, const auto& b) { return a.first < b.first; });
+    tempos.emplace_back (1.0e6, 0.5);
+    loaded.timeMap.emplace_back (0.0, 0.0);
+    double seconds0 = 0.0, beat0 = 0.0, secondsPerBeat = 0.5;
+
+    for (const auto& [beat, next] : tempos)
+    {
+        seconds0 += (beat - beat0) * secondsPerBeat;
+        beat0 = beat;
+        secondsPerBeat = next;
+        loaded.timeMap.emplace_back (seconds0, beat0);
+    }
+
     loaded.source = std::move (ticks);
     song = std::move (loaded);
     return juce::Result::ok();

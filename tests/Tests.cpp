@@ -1,3 +1,4 @@
+#include "Edit.h"
 #include "LastFolder.h"
 #include "Player.h"
 #include "Slide.h"
@@ -145,6 +146,46 @@ static void testSaveMidi()
     }
 
     CHECK (kept == 3);
+}
+
+static void testEditing()
+{
+    const auto data = exampleMidi();
+    juce::MemoryInputStream in (data, false);
+    Song song;
+    CHECK (loadMidi (in, song).wasOk());
+    History history;
+
+    // Past the old end, times follow the last tempo (60 bpm).
+    auto before = song.notes;
+    const auto added = addNote (song, 0, 67, 4.0, 1.0);
+    CHECK (added.has_value() && song.notes.size() == 3);
+
+    if (! added.has_value())
+        return;
+
+    history.changed (before);
+    CHECK (near (song.notes[*added].startSeconds, 3.5));
+    CHECK (near (song.lengthBeats, 5.0) && near (song.lengthSeconds, 4.5));
+    CHECK (history.unsaved());
+
+    CHECK (! addNote (song, 0, 67, 4.5, 1.0)); // overlaps the same pitch
+    CHECK (addNote (song, 0, 69, 4.5, 1.0).has_value());
+    removeNote (song, 3);
+
+    before = song.notes;
+    const auto moved = changeNote (song, *added, 72, 0.0, 0.5);
+    CHECK (moved.has_value() && song.notes[*moved].pitch == 72);
+    history.changed (before);
+
+    history.markSaved();
+    CHECK (history.undo (song) && history.unsaved());
+    CHECK (song.notes.back().pitch == 67);
+    CHECK (history.redo (song) && ! history.unsaved());
+    CHECK (history.undo (song) && history.undo (song));
+    CHECK (song.notes.size() == 2 && near (song.lengthBeats, 2.0));
+    CHECK (! history.undo (song));
+    CHECK (near (snapped (1.13), 1.25) && near (snapped (1.1), 1.0));
 }
 
 static void testRenderSong()
@@ -319,6 +360,7 @@ int main()
     testLoadMidi();
     testLanes();
     testSaveMidi();
+    testEditing();
     testRenderSong();
     return failures == 0 ? 0 : 1;
 }
