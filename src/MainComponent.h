@@ -73,8 +73,8 @@ private:
         // Follow the playhead by turning the page.
         const auto x = juce::roundToInt (roll.xFor (beat));
 
-        if (x < view.getViewPositionX() + PianoRoll::keyWidth || x > view.getViewPositionX() + view.getViewWidth() - 40)
-            view.setViewPosition (juce::jmax (0, x - PianoRoll::keyWidth), view.getViewPositionY());
+        if (x < view.getViewPositionX() + PianoRoll::leftWidth || x > view.getViewPositionX() + view.getViewWidth() - 40)
+            view.setViewPosition (juce::jmax (0, x - PianoRoll::leftWidth), view.getViewPositionY());
     }
 
     void fitRoll()
