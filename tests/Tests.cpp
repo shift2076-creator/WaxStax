@@ -246,8 +246,22 @@ static void testRenderSong()
     CHECK (peak (6000) > 0.01f);    // during it
     CHECK (peak (10000) <= 0.0f);   // after it
 
-    song.notes[0].channel = 10;
-    CHECK (peak (6000) <= 0.0f);
+    song.notes[0].channel = 10; // drums ring for their own time
+    song.notes[0].pitch = 38;
+    CHECK (peak (0) <= 0.0f);
+    CHECK (peak (5000) > 0.01f);
+    CHECK (peak (10000) <= 0.0f);
+
+    for (int pitch = 35; pitch <= 59; ++pitch)
+    {
+        float loudest = 0.0f;
+
+        for (int i = 0; i < 400; ++i)
+            loudest = juce::jmax (loudest, std::abs (drumSample (pitch, 1.0f, i / 10000.0)));
+
+        CHECK (loudest > 0.01f && loudest <= 0.31f);
+        CHECK (near (drumSample (pitch, 1.0f, drumSeconds (pitch)), 0.0));
+    }
 }
 
 static void testArrangeTab()

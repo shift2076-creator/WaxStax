@@ -2,7 +2,7 @@
 
 A Linux DAW that shows the same music as piano roll, tab, notation and MIDI on one timeline.
 
-**Status:** early. Opens MIDI files, shows each track in its own lane as a piano roll, sheet music, guitar tab or bass tab (change with the track's View button), and plays them with a plain built-in tone. Drum notes are shown but silent. Tab fingering is chosen automatically (standard tuning) and cannot be edited yet. Sheet music is basic: no rests, ties, beams or key signatures. Plugins are not there yet.
+**Status:** early. Opens MIDI files, shows each track in its own lane as a piano roll, sheet music, guitar tab or bass tab (change with the track's View button), and plays them with a plain built-in tone and simple synthesised drums. Tab fingering is chosen automatically (standard tuning) and cannot be edited yet. Sheet music is basic: no rests, ties, beams or key signatures. Plugins are not there yet.
 
 Tracks open by name: piano as treble and bass clef; chorus, choir and vocals as sheet music; guitar, lead and rhythm as guitar tab; bass as bass tab; pads, synths and anything else as piano roll.
 
