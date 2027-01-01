@@ -1,5 +1,7 @@
 #include "Synth.h"
+#include "Notation.h"
 #include "Tab.h"
+#include "Views.h"
 #include <cmath>
 #include <iostream>
 #include <vector>
@@ -138,8 +140,35 @@ static void testArrangeTab()
     CHECK (arrangeTab (chord, bassTuning)[5].string == 3);
 }
 
+static void testNotation()
+{
+    CHECK (spellPitch (60).step == 28 && ! spellPitch (60).sharp); // middle C
+    CHECK (spellPitch (61).step == 28 && spellPitch (61).sharp);
+    CHECK (spellPitch (43).step == 18);                            // bottom bass line
+    CHECK (noteValue (0.9).filled && noteValue (0.9).flags == 0);  // quarter
+    CHECK (noteValue (0.5).flags == 1);
+    CHECK (! noteValue (1.9).filled && noteValue (1.9).stem);      // half
+    CHECK (! noteValue (4.0).stem);
+}
+
+static void testDefaultViews()
+{
+    CHECK (defaultViews ("Grand Piano", false).staff);
+    CHECK (defaultViews ("Chorus", false).staff);
+    CHECK (defaultViews ("Lead Vocal", false).staff);
+    CHECK (defaultViews ("Rhythm", false).guitarTab);
+    CHECK (defaultViews ("Lead Guitar", false).guitarTab);
+    CHECK (defaultViews ("Bass 1", false).bassTab);
+    CHECK (defaultViews ("Synth Bass", false).roll);
+    CHECK (defaultViews ("Warm Pad", false).roll);
+    CHECK (defaultViews ("Bassoon", false).roll);
+    CHECK (defaultViews ("Lead", true).roll); // drums stay on the roll
+}
+
 int main()
 {
+    testNotation();
+    testDefaultViews();
     testArrangeTab();
     testLoadMidi();
     testLanes();
