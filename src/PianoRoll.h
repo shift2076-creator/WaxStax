@@ -4,6 +4,7 @@
 #include "StaffView.h"
 #include "Tab.h"
 #include "Views.h"
+#include "Zoom.h"
 
 // One lane per track on a shared timeline. Each lane shows a piano roll,
 // staff notation, guitar tab, bass tab, or several of them stacked.
@@ -13,7 +14,6 @@ public:
     static constexpr int headerWidth = 72;
     static constexpr int keyWidth = 44;
     static constexpr int leftWidth = headerWidth + keyWidth;
-    static constexpr float pixelsPerBeat = 48.0f;
 
     explicit PianoRoll (const Song& songToShow) : song (songToShow) {}
 
@@ -22,6 +22,27 @@ public:
     std::function<void (double beat)> onDrag;
 
     bool isDragging() const { return dragging; }
+
+    // Ctrl + wheel zooms the timeline about the cursor; plain wheel scrolls.
+    void mouseWheelMove (const juce::MouseEvent& e, const juce::MouseWheelDetails& wheel) override
+    {
+        auto* viewport = findParentComponentOfClass<juce::Viewport>();
+
+        if (viewport == nullptr || ! e.mods.isCtrlDown())
+        {
+            Component::mouseWheelMove (e, wheel);
+            return;
+        }
+
+        const auto oldScale = (double) pixelsPerBeat;
+        const auto newScale = zoomedScale (oldScale, wheel.deltaY);
+        const auto mouseX = e.getEventRelativeTo (viewport).position.x;
+        const auto scroll = zoomedScroll (viewport->getViewPositionX(), mouseX, leftWidth, oldScale, newScale);
+
+        pixelsPerBeat = (float) newScale;
+        fit (areaWidth, areaHeight);
+        viewport->setViewPosition (juce::roundToInt (scroll), viewport->getViewPositionY());
+    }
 
     void mouseMove (const juce::MouseEvent& e) override
     {
@@ -425,5 +446,6 @@ private:
     int areaWidth = 0, areaHeight = 0;
     int rowHeight = 14;
     double playhead = 0.0;
+    float pixelsPerBeat = 48.0f;
     bool dragging = false;
 };

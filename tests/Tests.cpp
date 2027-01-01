@@ -4,6 +4,7 @@
 #include "Notation.h"
 #include "Tab.h"
 #include "Views.h"
+#include "Zoom.h"
 #include <cmath>
 #include <iostream>
 #include <vector>
@@ -210,8 +211,23 @@ static void testSeek()
     CHECK (near (player.seconds(), 0.0));
 }
 
+static void testZoom()
+{
+    CHECK (near (zoomedScale (48.0, 1.0), 96.0));
+    CHECK (near (zoomedScale (48.0, -10.0), minPixelsPerBeat));
+    CHECK (near (zoomedScale (48.0, 10.0), maxPixelsPerBeat));
+
+    // Beat 10 sits under a cursor at x = 300 before and after zooming.
+    const double left = 100.0, cursor = 300.0, scroll = left + 10.0 * 48.0 - cursor;
+    const auto zoomed = zoomedScroll (scroll, cursor, left, 48.0, 96.0);
+    CHECK (near (left + 10.0 * 96.0 - zoomed, cursor));
+
+    CHECK (near (zoomedScroll (0.0, 300.0, left, 48.0, 24.0), 0.0)); // cannot scroll before the start
+}
+
 int main()
 {
+    testZoom();
     testSeek();
     const juce::ScopedJuceInitialiser_GUI juce; // settings need JUCE running
     testLastFolder();
