@@ -25,5 +25,9 @@ constexpr float minTrackZoom = 0.5f, maxTrackZoom = 2.5f;
 
 inline float zoomedTrack (float zoom, float wheel)
 {
-    return std::clamp (zoom * std::pow (2.0f, wheel), minTrackZoom, maxTrackZoom);
+    const auto next = std::clamp (zoom * std::pow (2.0f, wheel), minTrackZoom, maxTrackZoom);
+
+    // Stop at the default on the way past it.
+    const auto reached = (zoom < 1.0f && next > 0.98f) || (zoom > 1.0f && next < 1.02f);
+    return reached ? 1.0f : next;
 }

@@ -19,7 +19,7 @@ cd WaxStax
 
 The first build downloads JUCE, so it needs an internet connection.
 
-**Check by hand:** press Open, choose `examples/demo.mid`, then press Play. Notes appear, you hear them, and the orange line moves. Stop returns it to the start. Drag the triangle at the top of the line to move it; Play carries on from there. Hold Ctrl and turn the mouse wheel over the timeline to zoom about the cursor. Hold Alt and turn the wheel over a track to make it taller or shorter; View, then Default height, puts it back. While playing, only tracks with notes on screen are shown; when stopped, every track is shown. Tracks keep their order and slide open or closed without changing size. Close and reopen the app, press Open: it starts in the folder you last opened from (saved in `~/.config/WaxStax`). Guitar opens as tab, Piano as treble and bass clef, Bass as bass tab.
+**Check by hand:** press Open, choose `examples/demo.mid`, then press Play. Notes appear, you hear them, and the orange line moves. Stop returns it to the start. Drag the triangle at the top of the line to move it; Play carries on from there. Hold Ctrl and turn the mouse wheel over the timeline to zoom about the cursor. Hold Alt and turn the wheel over a track to make it taller or shorter. The wheel pauses for a moment at the default height. While playing, only tracks with notes on screen are shown; when stopped, every track is shown. Tracks keep their order and slide open or closed without changing size. Close and reopen the app, press Open: it starts in the folder you last opened from (saved in `~/.config/WaxStax`). Guitar opens as tab, Piano as treble and bass clef, Bass as bass tab.
 
 Tests, after building (inside the container: `distrobox enter waxstax`):
 

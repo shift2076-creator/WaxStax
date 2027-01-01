@@ -289,6 +289,7 @@ private:
     static constexpr int laneGap = 3;
     static constexpr int minLaneHeight = 76; // room for the name, type and View
     static constexpr int defaultRowHeight = 10; // piano roll, per pitch
+    static constexpr juce::uint32 defaultHoldMs = 400;
     static constexpr int defaultStringGap = 13; // tab, between strings
     static constexpr float handleSize = 16.0f;
 
@@ -353,7 +354,18 @@ private:
             const auto within = (y - (float) lane.top) / (float) lane.shown;
             const auto inView = y - (float) viewport.getViewPositionY();
 
-            lane.zoom = zoomedTrack (lane.zoom, wheel);
+            const auto now = juce::Time::getMillisecondCounter();
+
+            if (now < holdUntil)
+                return;
+
+            const auto next = zoomedTrack (lane.zoom, wheel);
+
+            // Pause on reaching the default height, so it is easy to find.
+            if (juce::exactlyEqual (next, 1.0f) && ! juce::exactlyEqual (lane.zoom, 1.0f))
+                holdUntil = now + defaultHoldMs;
+
+            lane.zoom = next;
             fit (areaWidth, areaHeight);
             viewport.setViewPosition (viewport.getViewPositionX(),
                                       juce::roundToInt ((float) lane.top + within * (float) lane.shown - inView));
@@ -389,21 +401,12 @@ private:
         add (2, "Sheet music", views.staff);
         add (3, "Guitar tab", views.guitarTab);
         add (4, "Bass tab", views.bassTab);
-        menu.addSeparator();
-        menu.addItem (5, "Default height", ! juce::exactlyEqual (lane.zoom, 1.0f));
 
         menu.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (viewButtons[(int) index]),
                             [safe = juce::Component::SafePointer<PianoRoll> (this), index] (int choice)
                             {
                                 if (safe == nullptr || choice == 0 || index >= safe->lanes.size())
                                     return;
-
-                                if (choice == 5)
-                                {
-                                    safe->lanes[index].zoom = 1.0f;
-                                    safe->fit (safe->areaWidth, safe->areaHeight);
-                                    return;
-                                }
 
                                 auto& chosen = safe->lanes[index].views;
                                 auto& flag = choice == 1 ? chosen.roll
@@ -590,6 +593,7 @@ private:
     std::vector<Lane> lanes;
     juce::OwnedArray<juce::TextButton> viewButtons;
     int areaWidth = 0, areaHeight = 0;
+    juce::uint32 holdUntil = 0;
     double playhead = 0.0;
     float pixelsPerBeat = 48.0f;
     bool dragging = false;

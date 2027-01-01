@@ -256,6 +256,9 @@ static void testTrackZoom()
     CHECK (near (zoomedTrack (1.0f, 1.0f), 2.0));
     CHECK (near (zoomedTrack (1.0f, -10.0f), minTrackZoom));
     CHECK (near (zoomedTrack (1.0f, 10.0f), maxTrackZoom));
+    CHECK (near (zoomedTrack (1.2f, -1.0f), 1.0)); // stops at the default
+    CHECK (near (zoomedTrack (0.9f, 1.0f), 1.0));
+    CHECK (near (zoomedTrack (1.0f, -0.5f), std::pow (2.0, -0.5))); // and leaves it
 }
 
 int main()
