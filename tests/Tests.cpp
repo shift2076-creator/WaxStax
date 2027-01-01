@@ -1,6 +1,7 @@
-#include "Song.h"
+#include "Synth.h"
 #include <cmath>
 #include <iostream>
+#include <vector>
 
 static int failures = 0;
 
@@ -55,8 +56,32 @@ static void testLoadMidi()
     CHECK (song.notes.size() == 2);
 }
 
+static void testRenderSong()
+{
+    Song song;
+    song.notes.push_back ({ 69, 1, 1.0f, 1.0, 2.0, 0.5, 1.0 });
+
+    const auto peak = [&song] (std::int64_t start)
+    {
+        std::vector<float> block (1000, 1.0f);
+        renderSong (song, start, 10000.0, block.data(), (int) block.size());
+        float result = 0.0f;
+        for (auto sample : block)
+            result = juce::jmax (result, std::abs (sample));
+        return result;
+    };
+
+    CHECK (peak (0) <= 0.0f);       // before the note
+    CHECK (peak (6000) > 0.01f);    // during it
+    CHECK (peak (10000) <= 0.0f);   // after it
+
+    song.notes[0].channel = 10;
+    CHECK (peak (6000) <= 0.0f);
+}
+
 int main()
 {
     testLoadMidi();
+    testRenderSong();
     return failures == 0 ? 0 : 1;
 }

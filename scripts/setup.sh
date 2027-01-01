@@ -14,4 +14,5 @@ distrobox enter "$name" -- sudo dnf install -y \
     gcc-c++ cmake ninja-build git pkgconf-pkg-config \
     'pkgconfig(freetype2)' 'pkgconfig(fontconfig)' \
     'pkgconfig(x11)' 'pkgconfig(xcomposite)' 'pkgconfig(xcursor)' 'pkgconfig(xext)' \
-    'pkgconfig(xi)' 'pkgconfig(xinerama)' 'pkgconfig(xrandr)' 'pkgconfig(xrender)'
+    'pkgconfig(xi)' 'pkgconfig(xinerama)' 'pkgconfig(xrandr)' 'pkgconfig(xrender)' \
+    'pkgconfig(alsa)' pipewire-alsa
