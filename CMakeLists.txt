@@ -24,8 +24,11 @@ target_compile_definitions(WaxStax PRIVATE
 # Music symbols (clefs, accidentals). SIL Open Font License, see fonts/OFL.txt.
 juce_add_binary_data(WaxStaxFonts SOURCES fonts/NotoMusic-Regular.ttf)
 
+# The page the app serves to the tablet.
+juce_add_binary_data(WaxStaxWeb NAMESPACE WebData HEADER_NAME WebData.h SOURCES web/pad.html)
+
 target_link_libraries(WaxStax
-    PRIVATE WaxStaxFonts juce::juce_audio_devices juce::juce_data_structures juce::juce_gui_basics
+    PRIVATE WaxStaxFonts WaxStaxWeb juce::juce_audio_devices juce::juce_data_structures juce::juce_gui_basics
     PUBLIC juce::juce_recommended_config_flags
            juce::juce_recommended_warning_flags)
 

@@ -1,0 +1,451 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+<meta name="mobile-web-app-capable" content="yes">
+<title>WaxStax pad</title>
+<link rel="icon" href="data:,">
+<style>
+* { box-sizing: border-box; -webkit-tap-highlight-color: transparent; user-select: none; }
+html, body { margin: 0; height: 100%; overflow: hidden; overscroll-behavior: none; }
+body { background: #15171c; color: #e8eaf0; font-family: system-ui, Roboto, sans-serif; touch-action: none; }
+button, select { font: inherit; color: #e8eaf0; background: #283338; border: 1px solid #586276; border-radius: 14px; }
+[hidden] { display: none !important; }
+svg { fill: currentColor; }
+#app { height: 100%; padding: 12px; display: flex; flex-direction: column; gap: 10px; }
+#bar { display: flex; gap: 8px; height: 88px; flex: none; align-items: stretch; }
+#panel { display: flex; align-items: center; gap: 14px; padding: 0 14px; background: #1d2027; border-radius: 14px; }
+.label { font-size: 12px; font-weight: 700; color: #a7adba; }
+.value { font-size: 26px; font-weight: 700; white-space: nowrap; font-variant-numeric: tabular-nums; }
+#dot { width: 12px; height: 12px; border-radius: 6px; background: #ff5a4f; }
+#dot.on { background: #6ee0b0; }
+#bar button { flex: 0 1 104px; min-width: 0; display: flex; align-items: center; justify-content: center; padding: 0; }
+#bar svg { width: 36px; height: 36px; }
+#bar .play { background: #ffb84d; color: #15171c; border: 0; }
+#bar .rec svg { fill: #ff5a4f; }
+.spacer { flex: 1 1 0; }
+#tabs { display: flex; gap: 4px; padding: 4px; background: #1d2027; border-radius: 14px; }
+#bar #tabs button { flex: 0 0 auto; width: 80px; background: transparent; border: 0; color: #c3c8d3; }
+#bar #tabs button.current { background: #ffb84d; color: #15171c; }
+#bar .gear { flex-basis: 88px; }
+.page { flex: 1; min-height: 0; display: flex; gap: 10px; }
+.column { display: flex; flex-direction: column; gap: 10px; min-height: 0; min-width: 0; }
+.side { width: 180px; flex: none; }
+.side select { height: 64px; flex: none; font-size: 18px; }
+.side button { flex: 1; min-height: 0; font-size: 22px; font-weight: 600; }
+.grow { flex: 1; }
+.lit { background: #4d5a75 !important; border: 3px solid #9fb4e0 !important; }
+#bar .rec.lit { background: #5a2622 !important; border: 3px solid #ff5a4f !important; }
+button:active { filter: brightness(1.35); }
+.danger { background: #3a2a2c; border-color: #a8615a; color: #ffb4a6; }
+#readout { background: #1d2027; border-radius: 16px; padding: 10px 24px; }
+#fields { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
+#fields .value { font-size: 34px; overflow: hidden; text-overflow: ellipsis; }
+#slider { height: 44px; position: relative; margin: 6px 22px 0; }
+#track, #done { position: absolute; left: 0; top: 15px; height: 14px; border-radius: 7px; background: #2b303a; }
+#track { right: 0; }
+#done { background: #8a6a3a; }
+#knob { position: absolute; top: 0; width: 44px; height: 44px; margin-left: -22px; border-radius: 22px; background: #ffb84d; }
+.strip { flex: 1; min-height: 0; position: relative; border-radius: 16px; border: 2px solid #3b465c; background: #1d2027; display: flex; align-items: center; justify-content: center; overflow: hidden; }
+.ticks { position: absolute; inset: 0; display: flex; }
+.ticks div { flex: 1; border-left: 2px solid #3b465c; display: flex; align-items: flex-end; padding: 0 0 4px 6px; color: #a7adba; font-size: 14px; }
+.ticks div.first { border-left: 4px solid #9fb4e0; }
+.strip span { position: relative; background: #15171c; border-radius: 12px; padding: 8px 22px; font-size: 20px; font-weight: 700; }
+#fit { height: 72px; flex: none; font-size: 22px; font-weight: 700; }
+.tools { display: flex; gap: 10px; height: 64px; flex: none; font-size: 20px; }
+.tools button, .tools select { min-width: 110px; padding: 0 16px; font-size: 20px; }
+.tools output { align-self: center; min-width: 110px; text-align: center; }
+#keys { flex: 1; min-height: 0; position: relative; }
+.key { position: absolute; top: 0; border-radius: 0 0 10px 10px; display: flex; align-items: flex-end; justify-content: center; padding-bottom: 10px; color: #15171c; font-weight: 700; }
+.white { height: 100%; background: #e8eaf0; border: 1px solid #15171c; }
+.black { height: 60%; background: #101216; border: 1px solid #586276; z-index: 1; }
+.key.down, .pad.down { background: #ffb84d !important; color: #15171c; }
+#grid { flex: 1; display: grid; grid-template-columns: repeat(4, 1fr); grid-template-rows: repeat(4, 1fr); gap: 10px; }
+.pad { display: flex; align-items: center; justify-content: center; text-align: center; background: #283338; border: 1px solid #586276; border-radius: 16px; font-size: 22px; font-weight: 600; }
+#settings { flex: 1; flex-direction: column; gap: 14px; font-size: 20px; }
+#settings button { min-height: 72px; font-size: 20px; }
+#tester { flex: 1; min-height: 0; border: 2px dashed #586276; border-radius: 16px; display: flex; align-items: center; justify-content: center; text-align: center; white-space: pre-line; }
+#pair { height: 100%; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 16px; }
+#code { font: inherit; font-size: 40px; text-align: center; width: 260px; padding: 10px; border-radius: 14px; border: 1px solid #586276; background: #1d2027; color: #e8eaf0; user-select: text; }
+#pair button { font-size: 22px; padding: 14px 40px; }
+#note { position: fixed; left: 50%; bottom: 20px; transform: translateX(-50%); background: #3a2a2c; border: 1px solid #a8615a; border-radius: 12px; padding: 12px 24px; z-index: 5; }
+</style>
+</head>
+<body>
+<form id="pair" hidden>
+  <h1>WaxStax</h1>
+  <label for="code">Press “Tablet” on the PC and enter its code</label>
+  <input id="code" inputmode="numeric" autocomplete="off" maxlength="6">
+  <button type="submit">Connect</button>
+  <div id="pairError" role="alert"></div>
+</form>
+
+<div id="app" hidden>
+  <div id="bar">
+    <div id="panel">
+      <div><div class="label">BAR · BEAT</div><div class="value" id="where">–</div></div>
+      <div><div class="label">TEMPO</div><div class="value" id="tempo">–</div></div>
+      <div id="dot" role="img" aria-label="Not connected"></div>
+    </div>
+    <button class="play" data-cmd="play" aria-label="Play or pause"><svg viewBox="0 0 24 24"><path id="playIcon" d="M8 5v14l11-7z"/></svg></button>
+    <button data-cmd="stop" aria-label="Stop"><svg viewBox="0 0 24 24"><path d="M6 6h12v12H6z"/></svg></button>
+    <button class="rec" data-cmd="record" aria-label="Record"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="7"/></svg></button>
+    <button data-cmd="undo" aria-label="Undo"><svg viewBox="0 0 24 24"><path d="M7 4 2 9l5 5v-3h7a4 4 0 0 1 0 8H9v2h5a6 6 0 0 0 0-12H7z"/></svg></button>
+    <div class="spacer"></div>
+    <div id="tabs">
+      <button data-page="control" aria-label="Control"><svg viewBox="0 0 24 24"><path d="M4 6h8v2H4zM18 6h2v2h-2zM14 4h2v6h-2zM4 16h2v2H4zM12 16h8v2h-8zM8 14h2v6H8z"/></svg></button>
+      <button data-page="keys" aria-label="Keys"><svg viewBox="0 0 24 24"><path d="M3 4h18v16H3zM5 6v12h3v-5H7V6zm6 0v7h-1v5h4v-5h-1V6zm6 0v7h-1v5h3V6z"/></svg></button>
+      <button data-page="pads" aria-label="Pads"><svg viewBox="0 0 24 24"><path d="M4 4h4v4H4zm6 0h4v4h-4zm6 0h4v4h-4zM4 10h4v4H4zm6 0h4v4h-4zm6 0h4v4h-4zM4 16h4v4H4zm6 0h4v4h-4zm6 0h4v4h-4z"/></svg></button>
+    </div>
+    <button class="gear" data-page="settings" aria-label="Settings"><svg viewBox="0 0 24 24"><path d="M19.4 13a7.6 7.6 0 0 0 0-2l2.1-1.6-2-3.4-2.5 1a7.6 7.6 0 0 0-1.7-1L15 3.3h-4l-.4 2.7a7.6 7.6 0 0 0-1.7 1l-2.5-1-2 3.4L6.600 11a7.6 7.6 0 0 0 0 2l-2.1 1.6 2 3.400 2.5-1a7.6 7.6 0 0 0 1.700 1l.4 2.700h4l.4-2.700a7.6 7.6 0 0 0 1.700-1l2.5 1 2-3.400zM13 15.5a3.5 3.5 0 1 1 0-7 3.5 3.5 0 0 1 0 7z"/></svg></button>
+  </div>
+
+  <div class="page" id="control">
+    <div class="column side">
+      <button data-cmd="open">Open</button>
+      <button data-cmd="save">Save</button>
+      <button data-cmd="redo">Redo</button>
+      <button data-cmd="delete" class="danger">Delete</button>
+    </div>
+    <div class="column grow">
+      <div id="readout">
+        <div id="fields">
+          <div><div class="label">FILE</div><div class="value" id="file">–</div></div>
+          <div><div class="label">TIME</div><div class="value" id="time">–</div></div>
+          <div><div class="label">TIME SIG</div><div class="value" id="sig">–</div></div>
+          <div><div class="label">KEY</div><div class="value" id="key">–</div></div>
+        </div>
+        <div id="slider" aria-label="Song position"><div id="track"></div><div id="done"></div><div id="knob"></div></div>
+      </div>
+      <div class="strip" data-swipe="note"><div class="ticks" id="noteTicks"></div><span>← Swipe by note →</span></div>
+      <div class="strip" data-swipe="bar"><div class="ticks" id="barTicks"></div><span>← Swipe by bar →</span></div>
+      <button id="fit" data-cmd="fit">Fit tracks in window: Off</button>
+    </div>
+    <div class="column side">
+      <button data-cmd="start">To start</button>
+      <button data-cmd="loop" id="loop">Loop</button>
+    </div>
+  </div>
+
+  <div class="page column" id="keys-page" hidden>
+    <div class="tools">
+      <select id="keyTrack" aria-label="Playing"></select>
+      <button id="down">Octave −</button>
+      <output id="range"></output>
+      <button id="up">Octave +</button>
+      <div class="spacer"></div>
+      <button id="sustain">Sustain (hold)</button>
+    </div>
+    <div id="keys"></div>
+  </div>
+
+  <div class="page" id="pads" hidden>
+    <div id="grid"></div>
+    <div class="column side">
+      <select id="drumTrack" aria-label="Playing"></select>
+      <button id="bankA" class="lit">Bank A</button>
+      <button id="bankB">Bank B</button>
+    </div>
+  </div>
+
+  <div class="page" id="settings" hidden>
+    <div id="tester">Tap test: tap here softly, then hard.</div>
+    <button id="full">Full screen</button>
+    <button id="forget">Forget this tablet</button>
+  </div>
+</div>
+<div id="note" hidden></div>
+
+<script>
+'use strict';
+const $ = id => document.getElementById(id);
+const store = {
+  get: () => { try { return localStorage.getItem('waxstax-code') || ''; } catch (e) { return ''; } },
+  set: v => { try { localStorage.setItem('waxstax-code', v); } catch (e) { /* ask again next time */ } }
+};
+let code = store.get(), state = null, queue = [], sending = false;
+
+function toast(text) {
+  $('note').textContent = text;
+  $('note').hidden = false;
+  clearTimeout(toast.timer);
+  toast.timer = setTimeout(() => { $('note').hidden = true; }, 3000);
+}
+
+function unpair(message) {
+  code = '';
+  store.set('');
+  queue = [];
+  $('app').hidden = true;
+  $('pair').hidden = false;
+  $('pairError').textContent = message;
+}
+
+// One request at a time, so a note's end never overtakes its start.
+function send(line) {
+  queue.push(line);
+  flush();
+}
+
+async function flush() {
+  if (sending || !queue.length || !code) return;
+  sending = true;
+  const lines = queue.splice(0, 100);
+  try {
+    const reply = await fetch('/api/command', { method: 'POST', headers: { 'X-Pad-Code': code }, body: lines.join('\n'), signal: AbortSignal.timeout(2000) });
+    if (reply.status === 401) unpair('Wrong code.');
+  } catch (e) {
+    queue = [];
+    toast('Lost the PC.');
+  }
+  sending = false;
+  flush();
+}
+
+async function poll() {
+  if (code) {
+    try {
+      const reply = await fetch('/api/state', { headers: { 'X-Pad-Code': code }, signal: AbortSignal.timeout(2000) });
+      if (reply.ok) {
+        show(await reply.json());
+        $('pair').hidden = true;
+        $('app').hidden = false;
+        store.set(code);
+      } else if (reply.status === 401) {
+        unpair('Wrong code.');
+      } else if (reply.status === 403) {
+        unpair('Too many wrong codes. On the PC, press Tablet, Turn off, then Tablet again.');
+      }
+      connected(reply.ok);
+    } catch (e) {
+      connected(false);
+    }
+  }
+  setTimeout(poll, 200);
+}
+
+function connected(yes) {
+  $('dot').classList.toggle('on', yes);
+  $('dot').setAttribute('aria-label', yes ? 'Connected' : 'Not connected');
+}
+
+function show(s) {
+  const lanesChanged = !state || JSON.stringify(state.lanes) !== JSON.stringify(s.lanes);
+  const beatsChanged = !state || state.beats !== s.beats;
+  state = s;
+  $('where').textContent = s.bar + ' · ' + s.beat;
+  $('tempo').textContent = s.tempo;
+  $('file').textContent = s.file || 'No file';
+  $('time').textContent = s.time;
+  $('sig').textContent = s.sig;
+  $('key').textContent = s.key;
+  $('done').style.width = (s.position * 100) + '%';
+  $('knob').style.left = (s.position * 100) + '%';
+  $('playIcon').setAttribute('d', s.playing ? 'M7 5h4v14H7zM13 5h4v14h-4z' : 'M8 5v14l11-7z');
+  document.querySelector('.rec').classList.toggle('lit', s.recording);
+  $('loop').classList.toggle('lit', s.loop);
+  $('loop').textContent = s.loopText ? 'Loop ' + s.loopText : 'Loop';
+  $('fit').classList.toggle('lit', s.fit);
+  $('fit').textContent = 'Fit tracks in window: ' + (s.fit ? 'On' : 'Off');
+  if (beatsChanged) drawTicks(s.beats);
+  if (lanesChanged) fillTracks(s.lanes);
+}
+
+function drawTicks(beats) {
+  const tick = (label, first) => {
+    const div = document.createElement('div');
+    div.textContent = label;
+    if (first) div.className = 'first';
+    return div;
+  };
+  $('noteTicks').replaceChildren(...Array.from({ length: beats * 4 }, (_, i) => tick(i % beats + 1, i % beats === 0)));
+  $('barTicks').replaceChildren(...Array.from({ length: 8 }, () => tick('', true)));
+}
+
+function fillTracks(lanes) {
+  const fill = (select, drums, fallback) => {
+    const chosen = select.value;
+    const options = lanes.map((lane, i) => ({ lane, i })).filter(x => x.lane.drums === drums)
+      .map(x => new Option('Playing: ' + x.lane.name, x.i));
+    if (!options.length) options.push(new Option(fallback, drums ? 'd' : '-1'));
+    select.replaceChildren(...options);
+    if (options.some(o => o.value === chosen)) select.value = chosen;
+  };
+  fill($('keyTrack'), false, 'Playing: Piano');
+  fill($('drumTrack'), true, 'Playing: Drums');
+}
+
+// Buttons that send a command.
+document.querySelectorAll('[data-cmd]').forEach(button => button.addEventListener('click', () => {
+  const cmd = button.dataset.cmd;
+  if (cmd === 'record' && state && !state.lanes.length) toast('Open a MIDI file first.');
+  if (cmd === 'open' || cmd === 'save') toast('The file window is on the PC.');
+  send(cmd);
+}));
+
+const pages = { control: 'control', keys: 'keys-page', pads: 'pads', settings: 'settings' };
+function showPage(name) {
+  releaseAll();
+  Object.entries(pages).forEach(([page, id]) => { $(id).hidden = page !== name; });
+  document.querySelectorAll('[data-page]').forEach(b => b.classList.toggle('current', b.dataset.page === name));
+  if (name === 'keys') drawKeys();
+}
+document.querySelectorAll('[data-page]').forEach(b => b.addEventListener('click', () => showPage(b.dataset.page)));
+
+// Swipe strips: one step per tick crossed.
+document.querySelectorAll('[data-swipe]').forEach(strip => {
+  const kind = strip.dataset.swipe;
+  let id = null, from = 0;
+  strip.addEventListener('pointerdown', e => { id = e.pointerId; from = e.clientX; strip.setPointerCapture(id); });
+  strip.addEventListener('pointermove', e => {
+    if (e.pointerId !== id) return;
+    const width = strip.clientWidth / (kind === 'note' ? (state ? state.beats : 4) * 4 : 8);
+    const steps = Math.trunc((e.clientX - from) / width);
+    if (steps) { from += steps * width; send(kind + ' ' + steps); }
+  });
+  ['pointerup', 'pointercancel'].forEach(t => strip.addEventListener(t, () => { id = null; }));
+});
+
+// Position slider.
+let sliding = null, lastSeek = 0;
+function seek(e, always) {
+  const box = $('track').getBoundingClientRect();
+  if (!always && Date.now() - lastSeek < 80) return;
+  lastSeek = Date.now();
+  send('seek ' + Math.min(1, Math.max(0, (e.clientX - box.left) / box.width)).toFixed(4));
+}
+$('slider').addEventListener('pointerdown', e => { sliding = e.pointerId; $('slider').setPointerCapture(sliding); seek(e, true); });
+$('slider').addEventListener('pointermove', e => { if (e.pointerId === sliding) seek(e, false); });
+$('slider').addEventListener('pointerup', e => { if (e.pointerId === sliding) { seek(e, true); sliding = null; } });
+$('slider').addEventListener('pointercancel', () => { sliding = null; });
+
+// Keys and pads. Each finger holds one note; sustain delays the ends.
+const held = new Map(), sustained = new Map();
+let sustaining = false;
+const noteId = n => n.track + ':' + n.pitch;
+
+function press(e, element, track, pitch, loudness) {
+  e.preventDefault();
+  const note = { element, track, pitch };
+  held.set(e.pointerId, note);
+  sustained.delete(noteId(note));
+  element.classList.add('down');
+  send('on ' + track + ' ' + pitch + ' ' + loudness.toFixed(2));
+}
+
+function release(pointer) {
+  const note = held.get(pointer);
+  if (!note) return;
+  held.delete(pointer);
+  note.element.classList.remove('down');
+  if (sustaining) sustained.set(noteId(note), note);
+  else send('off ' + note.track + ' ' + note.pitch);
+}
+
+function releaseAll() {
+  sustaining = false;
+  $('sustain').classList.remove('lit');
+  [...held.keys()].forEach(release);
+  sustained.forEach(n => send('off ' + n.track + ' ' + n.pitch));
+  sustained.clear();
+}
+
+addEventListener('pointerup', e => release(e.pointerId));
+addEventListener('pointercancel', e => release(e.pointerId));
+document.addEventListener('visibilitychange', () => { if (document.hidden) releaseAll(); });
+addEventListener('contextmenu', e => e.preventDefault());
+
+$('sustain').addEventListener('pointerdown', () => { sustaining = true; $('sustain').classList.add('lit'); });
+['pointerup', 'pointercancel', 'pointerleave'].forEach(t => $('sustain').addEventListener(t, () => {
+  if (!sustaining) return;
+  sustaining = false;
+  $('sustain').classList.remove('lit');
+  sustained.forEach(n => send('off ' + n.track + ' ' + n.pitch));
+  sustained.clear();
+}));
+
+// How far along an element a tap landed, 0 at the top and 1 at the bottom.
+function depth(e, element) {
+  const box = element.getBoundingClientRect();
+  return Math.min(1, Math.max(0, (e.clientY - box.top) / box.height));
+}
+
+// Keys are louder towards their front edge.
+let octave = 4;
+function drawKeys() {
+  const names = ['C', 'C#', 'D', 'D#', 'E', 'F', 'F#', 'G', 'G#', 'A', 'A#', 'B'];
+  const base = (octave + 1) * 12;
+  const keys = [];
+  let white = 0;
+  for (let i = 0; i < 24; ++i) {
+    const key = document.createElement('div');
+    const black = names[i % 12].length > 1;
+    key.className = 'key ' + (black ? 'black' : 'white');
+    key.style.width = (black ? 100 / 14 * 0.62 : 100 / 14) + '%';
+    key.style.left = (black ? 100 / 14 * (white - 0.31) : 100 / 14 * white) + '%';
+    if (!black) { key.textContent = i % 12 === 0 ? 'C' + (octave + i / 12) : ''; ++white; }
+    key.setAttribute('aria-label', names[i % 12] + (octave + Math.floor(i / 12)));
+    key.addEventListener('pointerdown', e => press(e, key, $('keyTrack').value, base + i, 0.3 + 0.7 * depth(e, key)));
+    keys.push(key);
+  }
+  $('keys').replaceChildren(...keys);
+  $('range').textContent = 'C' + octave + ' – B' + (octave + 1);
+}
+function shift(by) { releaseAll(); octave = Math.min(6, Math.max(1, octave + by)); drawKeys(); }
+$('down').addEventListener('click', () => shift(-1));
+$('up').addEventListener('click', () => shift(1));
+
+// Pads are louder towards their top edge.
+const banks = {
+  A: [['Crash', 49], ['Ride', 51], ['Open hat', 46], ['Splash', 55], ['High tom', 50], ['Mid tom', 47], ['Low tom', 45], ['Floor tom', 41],
+      ['Closed hat', 42], ['Pedal hat', 44], ['Cowbell', 56], ['Tambourine', 54], ['Kick', 36], ['Snare', 38], ['Rim', 37], ['Clap', 39]],
+  B: [['Crash 2', 57], ['Ride 2', 59], ['China', 52], ['Ride bell', 53], ['Hi-mid tom', 48], ['Floor tom 2', 43], ['Hi bongo', 60], ['Lo bongo', 61],
+      ['Mute conga', 62], ['Open conga', 63], ['Low conga', 64], ['Claves', 75], ['Kick 2', 35], ['Snare 2', 40], ['Wood block', 76], ['Maracas', 70]]
+};
+function drawPads(bank) {
+  releaseAll();
+  $('bankA').classList.toggle('lit', bank === 'A');
+  $('bankB').classList.toggle('lit', bank === 'B');
+  $('grid').replaceChildren(...banks[bank].map(([name, pitch]) => {
+    const pad = document.createElement('div');
+    pad.className = 'pad';
+    pad.textContent = name;
+    pad.addEventListener('pointerdown', e => press(e, pad, $('drumTrack').value, pitch, 1 - 0.7 * depth(e, pad)));
+    return pad;
+  }));
+}
+$('bankA').addEventListener('click', () => drawPads('A'));
+$('bankB').addEventListener('click', () => drawPads('B'));
+
+// Shows what this screen reports, to see whether touch size can set loudness.
+let sizes = [];
+$('tester').addEventListener('pointerdown', e => {
+  sizes.push(Math.max(e.width, e.height));
+  $('tester').textContent = 'Tap test: tap here softly, then hard.\n\nThis tap: width ' + e.width.toFixed(1) + ', height ' + e.height.toFixed(1)
+    + ', pressure ' + e.pressure.toFixed(2)
+    + '\n' + sizes.length + ' taps, size from ' + Math.min(...sizes).toFixed(1) + ' to ' + Math.max(...sizes).toFixed(1);
+});
+$('full').addEventListener('click', () => {
+  if (document.fullscreenElement) document.exitFullscreen();
+  else document.documentElement.requestFullscreen().catch(() => toast('Full screen is not available.'));
+});
+$('forget').addEventListener('click', () => unpair(''));
+
+$('pair').addEventListener('submit', e => {
+  e.preventDefault();
+  code = $('code').value.trim();
+  $('pairError').textContent = /^\d{6}$/.test(code) ? '' : 'The code is six digits.';
+  if (!/^\d{6}$/.test(code)) code = '';
+});
+
+drawPads('A');
+drawTicks(4);
+fillTracks([]);
+showPage('control');
+$('pair').hidden = !!code;
+$('app').hidden = !code;
+poll();
+</script>
+</body>
+</html>

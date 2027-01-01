@@ -23,9 +23,15 @@ The first build downloads JUCE, so it needs an internet connection.
 
 **Looping:** drag across the bar numbers to mark a loop, and press L to turn it on or off. With nothing marked, L loops the current bar. Click a bar number to clear the mark.
 
+**Tablet control:** press Tablet. It shows an address and a 6-digit code. Open the address in the browser on a tablet on the same Wi-Fi and enter the code. The tablet has three pages (Control, Keys, Pads) and Settings. Open and Save show their file windows on the PC. Record plays the song and keeps what you play; each take, or each time round a loop, is one undo step, and drum hits go to a Drums track, added if the file has none. Pads are louder near the top, keys near their front edge. Pressing Tablet again offers Turn off; it is off each time the app starts.
+
+The connection is plain HTTP, so use it only on a network you trust: someone watching that network could read the code. Ten wrong codes lock it until it is turned off and on. If the tablet cannot reach the address, the PC's firewall may be blocking port 8123 (`sudo firewall-cmd --add-port=8123/tcp` opens it until restart).
+
 **Key and tempo:** the bar above the tracks shows the key, tempo and time signature stored in the file, and starts a new block where any of them changes. A file with no key in it says so.
 
 **Editing notes:** in a piano roll (View, then Piano roll), click to add a note, or click and drag to set its length. Drag a note to move it, or its right end to resize it. Right-click or Delete removes it. Notes snap to sixteenths. Ctrl+Z undoes, Ctrl+Shift+Z redoes, and Ctrl+S or Save as writes a MIDI file. Editing is off during playback. While playing, only tracks with notes on screen are shown; when stopped, every track is shown. Tracks keep their order and slide open or closed without changing size. Close and reopen the app, press Open: it starts in the folder you last opened from (saved in `~/.config/WaxStax`). Guitar opens as tab, Piano as treble and bass clef, Bass as bass tab.
+
+**Check the tablet by hand:** connect, open a file, and check Play, the swipe strips, Loop and Fit tracks change the PC window. Record a few pads, press Stop, then Undo.
 
 Tests, after building (inside the container: `distrobox enter waxstax`):
 
