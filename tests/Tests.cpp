@@ -3,6 +3,7 @@
 #include "Loop.h"
 #include "Player.h"
 #include "Record.h"
+#include "Remote.h"
 #include "Slide.h"
 #include "Synth.h"
 #include "Notation.h"
@@ -268,6 +269,70 @@ static void testRecording()
     CHECK (reloaded.notes.size() == 5);
 }
 
+static void testHttp()
+{
+    std::string buffer = "POST /api/command HTTP/1.1\r\nContent-Length: 4\r\nX-Pad-Code: 1\r\n\r\npl";
+    HttpRequest request;
+    CHECK (parseHttp (buffer, request) == HttpParse::incomplete);
+    buffer += "ayGET / HTTP/1.1\r\n\r\n";
+    CHECK (parseHttp (buffer, request) == HttpParse::ok);
+    CHECK (request.method == "POST" && request.body == "play" && request.headers["x-pad-code"] == "1");
+    CHECK (parseHttp (buffer, request) == HttpParse::ok && request.path == "/" && buffer.empty());
+
+    for (const auto* bad : { "nonsense\r\n\r\n", "POST / HTTP/1.1\r\nContent-Length: 999999\r\n\r\n",
+                             "POST / HTTP/1.1\r\nContent-Length: -1\r\n\r\n" })
+    {
+        buffer = bad;
+        CHECK (parseHttp (buffer, request) == HttpParse::bad);
+    }
+}
+
+static void testRemote()
+{
+    CHECK (Remote::newCode().length() == 6 && Remote::newCode().containsOnly ("0123456789"));
+
+    Remote remote ("<page>", "123456");
+    juce::StringArray commands;
+    remote.onCommands = [&commands] (const juce::StringArray& lines) { commands.addArray (lines); };
+    remote.setState ("{\"a\":1}");
+
+    const auto ask = [&remote] (const char* method, const char* path, const char* code, const char* body = "")
+    {
+        HttpRequest request { method, path, body, {} };
+
+        if (*code != 0)
+            request.headers["x-pad-code"] = code;
+
+        return juce::String (remote.respond (request));
+    };
+
+    CHECK (ask ("GET", "/", "").endsWith ("<page>"));
+    CHECK (ask ("GET", "/api/state", "").contains ("401"));
+    CHECK (ask ("POST", "/api/command", "000000", "open").contains ("401"));
+    CHECK (commands.isEmpty() && ! remote.seenWithin (1000));
+    CHECK (ask ("GET", "/api/state", "123456").endsWith ("{\"a\":1}"));
+    CHECK (ask ("POST", "/api/command", "123456", "play\nstop").contains ("200"));
+    CHECK (commands.size() == 2 && commands[1] == "stop" && remote.seenWithin (1000));
+
+    for (int i = 0; i < 10; ++i)
+        ask ("GET", "/api/state", "000000");
+
+    CHECK (ask ("GET", "/api/state", "123456").contains ("403"));
+
+    // Over a real socket.
+    Remote served ("<page>", "123456");
+    CHECK (served.start (0));
+    juce::StreamingSocket client;
+    CHECK (client.connect ("127.0.0.1", served.port(), 1000));
+    const juce::String get ("GET / HTTP/1.1\r\n\r\n");
+    client.write (get.toRawUTF8(), (int) get.getNumBytesAsUTF8());
+    char reply[512] {};
+    CHECK (client.waitUntilReady (true, 2000) == 1);
+    CHECK (client.read (reply, (int) sizeof (reply) - 1, false) > 0);
+    CHECK (juce::String (reply).endsWith ("<page>"));
+    served.stop();
+}
+
 static void testRenderSong()
 {
     Song song;
@@ -531,6 +596,8 @@ int main()
     testSaveMidi();
     testEditing();
     testRecording();
+    testHttp();
+    testRemote();
     testInfoSegments();
     testRenderSong();
     return failures == 0 ? 0 : 1;
