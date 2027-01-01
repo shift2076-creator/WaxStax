@@ -2,6 +2,7 @@
 #include "LastFolder.h"
 #include "Loop.h"
 #include "Player.h"
+#include "Record.h"
 #include "Slide.h"
 #include "Synth.h"
 #include "Notation.h"
@@ -226,6 +227,45 @@ static void testEditing()
     CHECK (song.notes.size() == 2 && near (song.lengthBeats, 2.0));
     CHECK (! history.undo (song));
     CHECK (near (snapped (1.13), 1.25) && near (snapped (1.1), 1.0));
+}
+
+static void testRecording()
+{
+    const auto data = exampleMidi();
+    juce::MemoryInputStream in (data, false);
+    Song song;
+    CHECK (loadMidi (in, song).wasOk());
+
+    Recorder recorder;
+    recorder.noteOn (0, 72, 0.8f, 0.0);
+    recorder.noteOff (0, 72, 0.5);
+    recorder.noteOn (0, 60, 0.8f, 0.5); // inside the existing C
+    recorder.noteOn (0, 74, 0.8f, 3.0); // still held at the end
+
+    const auto drums = addLane (song, "Drums", 10);
+    recorder.noteOn (drums, 36, 0.8f, 1.0);
+    recorder.noteOff (drums, 36, 1.0);
+
+    const auto take = recorder.take (2.0);
+    CHECK (take.size() == 4);
+    CHECK (mergeTake (song, take) == 3);
+    CHECK (song.notes.size() == 5);
+    CHECK (recorder.take (9.0).empty());
+
+    for (const auto& note : song.notes)
+    {
+        CHECK (note.endBeat >= note.startBeat + minNoteBeats);
+        CHECK (note.lane != drums || (note.channel == 10 && near (note.endBeat, 1.25)));
+    }
+
+    // The new track survives saving.
+    juce::MemoryOutputStream saved;
+    CHECK (saveMidi (song, saved).wasOk());
+    juce::MemoryInputStream again (saved.getData(), saved.getDataSize(), false);
+    Song reloaded;
+    CHECK (loadMidi (again, reloaded).wasOk());
+    CHECK (reloaded.lanes.size() == 2 && reloaded.lanes.back() == "Drums");
+    CHECK (reloaded.notes.size() == 5);
 }
 
 static void testRenderSong()
@@ -490,6 +530,7 @@ int main()
     testLanes();
     testSaveMidi();
     testEditing();
+    testRecording();
     testInfoSegments();
     testRenderSong();
     return failures == 0 ? 0 : 1;

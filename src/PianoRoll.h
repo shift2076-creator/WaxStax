@@ -136,6 +136,8 @@ public:
     // Redraws from the song after its notes change, keeping views and heights.
     void notesChanged()
     {
+        addNewLanes();
+
         for (auto& lane : lanes)
             lane.notes.clear();
 
@@ -151,27 +153,19 @@ public:
     // Call after the song is replaced: each lane opens by its track name.
     void songChanged()
     {
-        lanes.assign (song.lanes.size(), {});
+        lanes.clear();
         viewButtons.clear();
         selected.reset();
         ghost.reset();
-
-        for (size_t i = 0; i < lanes.size(); ++i)
-        {
-            auto* button = viewButtons.add (new juce::TextButton ("View"));
-            button->onClick = [this, i] { showViewMenu (i); };
-            addAndMakeVisible (button);
-        }
+        addNewLanes();
 
         for (const auto& note : song.notes)
             lanes[(size_t) note.lane].notes.push_back (note);
 
         for (size_t i = 0; i < lanes.size(); ++i)
         {
-            auto& lane = lanes[i];
-            const auto drums = ! lane.notes.empty() && lane.notes.front().channel == 10;
-            lane.views = defaultViews (song.lanes[i], drums);
-            arrange (lane, i);
+            lanes[i].views = defaultViews (song.lanes[i], song.laneSources[i].second == 10);
+            arrange (lanes[i], i);
         }
     }
 
@@ -373,6 +367,20 @@ private:
         arrangeStaff (lane, song.lanes[index]);
         lane.guitar = arrangeTab (lane.notes, guitarTuning);
         lane.bass = arrangeTab (lane.notes, bassTuning);
+    }
+
+    // Gives any track added to the song its own lane and View button.
+    void addNewLanes()
+    {
+        while (lanes.size() < song.lanes.size())
+        {
+            const auto i = lanes.size();
+            lanes.emplace_back();
+            lanes[i].views = defaultViews (song.lanes[i], song.laneSources[i].second == 10);
+            auto* button = viewButtons.add (new juce::TextButton ("View"));
+            button->onClick = [this, i] { showViewMenu (i); };
+            addAndMakeVisible (button);
+        }
     }
 
     double beatAtX (float x) const { return (double) (x - (float) leftWidth) / pixelsPerBeat; }
