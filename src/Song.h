@@ -27,6 +27,7 @@ struct Song
     std::vector<std::pair<double, double>> timeMap;
 
     double beatAt (double seconds) const;
+    double secondsAt (double beats) const;
 };
 
 // Replaces `song` only when the stream holds a readable MIDI file with notes.

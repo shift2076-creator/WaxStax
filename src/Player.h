@@ -12,10 +12,20 @@ class Player final : public juce::AudioIODeviceCallback
 public:
     explicit Player (const Song& songToPlay) : song (songToPlay) {}
 
+    // Carries on from the current position, or starts over from the end.
     void play()
     {
-        position = 0;
+        if (seconds() >= song.lengthSeconds)
+            position = 0;
+
         playing = true;
+    }
+
+    void pause() { playing = false; }
+
+    void seek (double toSeconds)
+    {
+        position = (std::int64_t) (juce::jmax (0.0, toSeconds) * sampleRate.load());
     }
 
     void stop()

@@ -16,6 +16,20 @@ double Song::beatAt (double seconds) const
     return lengthBeats;
 }
 
+double Song::secondsAt (double beats) const
+{
+    for (size_t i = 1; i < timeMap.size(); ++i)
+    {
+        const auto [s0, b0] = timeMap[i - 1];
+        const auto [s1, b1] = timeMap[i];
+
+        if (beats <= b1 && b1 > b0)
+            return s0 + (s1 - s0) * juce::jmax (0.0, beats - b0) / (b1 - b0);
+    }
+
+    return lengthSeconds;
+}
+
 juce::Result loadMidi (juce::InputStream& stream, Song& song)
 {
     juce::MidiFile ticks;

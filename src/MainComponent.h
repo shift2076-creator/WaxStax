@@ -16,6 +16,19 @@ public:
         view.setViewedComponent (&roll, false);
         playButton.onClick = [this] { togglePlay(); };
         playButton.setEnabled (false);
+
+        // Hold playback while dragging, then carry on from the new spot.
+        roll.onDragStart = [this]
+        {
+            resumeAfterDrag = player.isPlaying();
+            player.pause();
+        };
+        roll.onDrag = [this] (double beat) { player.seek (song.secondsAt (beat)); };
+        roll.onDragEnd = [this]
+        {
+            if (resumeAfterDrag)
+                player.play();
+        };
         audioError = devices.initialiseWithDefaultDevices (0, 2);
         devices.addAudioCallback (&player);
 
@@ -64,7 +77,7 @@ private:
         const auto playing = player.isPlaying();
         playButton.setButtonText (playing ? "Stop" : "Play");
 
-        if (! playing && ! wasPlaying)
+        if (roll.isDragging() || (! playing && ! wasPlaying))
             return;
 
         wasPlaying = playing;
@@ -141,7 +154,7 @@ private:
     Player player { song };
     juce::AudioDeviceManager devices;
     juce::String audioError;
-    bool wasPlaying = false;
+    bool wasPlaying = false, resumeAfterDrag = false;
     juce::Viewport view;
     juce::TextButton openButton { "Open..." };
     juce::TextButton playButton { "Play" };

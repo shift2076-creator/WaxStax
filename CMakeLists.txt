@@ -35,7 +35,7 @@ target_sources(WaxStaxTests PRIVATE tests/Tests.cpp src/Song.cpp src/Synth.cpp s
 target_include_directories(WaxStaxTests PRIVATE src)
 target_compile_definitions(WaxStaxTests PRIVATE JUCE_WEB_BROWSER=0 JUCE_USE_CURL=0)
 target_link_libraries(WaxStaxTests
-    PRIVATE juce::juce_audio_basics juce::juce_data_structures
+    PRIVATE juce::juce_audio_devices juce::juce_data_structures
     PUBLIC juce::juce_recommended_config_flags
            juce::juce_recommended_warning_flags)
 add_test(NAME WaxStaxTests COMMAND WaxStaxTests)

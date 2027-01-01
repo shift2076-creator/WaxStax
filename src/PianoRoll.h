@@ -17,6 +17,52 @@ public:
 
     explicit PianoRoll (const Song& songToShow) : song (songToShow) {}
 
+    // Called as the handle on the playing line is dragged.
+    std::function<void()> onDragStart, onDragEnd;
+    std::function<void (double beat)> onDrag;
+
+    bool isDragging() const { return dragging; }
+
+    void mouseMove (const juce::MouseEvent& e) override
+    {
+        setMouseCursor (overHandle (e.position) ? juce::MouseCursor::LeftRightResizeCursor
+                                                : juce::MouseCursor::NormalCursor);
+    }
+
+    void mouseDown (const juce::MouseEvent& e) override
+    {
+        dragging = overHandle (e.position);
+
+        if (dragging && onDragStart != nullptr)
+            onDragStart();
+    }
+
+    void mouseDrag (const juce::MouseEvent& e) override
+    {
+        if (! dragging)
+            return;
+
+        // Scroll when the mouse nears the edge of the window.
+        if (auto* viewport = findParentComponentOfClass<juce::Viewport>())
+        {
+            const auto inView = e.getEventRelativeTo (viewport).getPosition();
+            viewport->autoScroll (inView.x, viewport->getViewHeight() / 2, 40, 16);
+        }
+
+        const auto x = getMouseXYRelative().x;
+        const auto beat = juce::jlimit (0.0, song.lengthBeats, (double) ((float) x - (float) leftWidth) / pixelsPerBeat);
+        setPlayhead (beat);
+
+        if (onDrag != nullptr)
+            onDrag (beat);
+    }
+
+    void mouseUp (const juce::MouseEvent&) override
+    {
+        if (std::exchange (dragging, false) && onDragEnd != nullptr)
+            onDragEnd();
+    }
+
     // Call after the song is replaced: each lane opens by its track name.
     void songChanged()
     {
@@ -143,6 +189,7 @@ public:
         g.fillRect (xFor (playhead), 0.0f, 2.0f, (float) getHeight());
 
         paintLeft (g);
+        paintHandle (g);
     }
 
 private:
@@ -158,6 +205,29 @@ private:
     static constexpr int laneGap = 3;
     static constexpr int minLaneHeight = 76; // room for the name, type and View
     static constexpr int stringGap = 13;
+    static constexpr float handleSize = 16.0f;
+
+    // The handle stays at the top of the visible area.
+    bool overHandle (juce::Point<float> p) const
+    {
+        const auto top = (float) -getY();
+        return ! song.notes.empty() && std::abs (p.x - xFor (playhead)) <= handleSize * 0.75f
+               && p.y >= top && p.y <= top + handleSize + 4.0f;
+    }
+
+    void paintHandle (juce::Graphics& g) const
+    {
+        const auto x = xFor (playhead) + 1.0f;
+
+        if (song.notes.empty() || x < (float) (-getX() + leftWidth))
+            return;
+
+        const auto top = (float) -getY();
+        juce::Path handle;
+        handle.addTriangle (x - handleSize / 2, top, x + handleSize / 2, top, x, top + handleSize);
+        g.setColour (juce::Colour (0xffffb84d));
+        g.fillPath (handle);
+    }
 
     static int tabHeight (const std::vector<int>& tuning) { return (int) tuning.size() * stringGap + 8; }
 
@@ -355,4 +425,5 @@ private:
     int areaWidth = 0, areaHeight = 0;
     int rowHeight = 14;
     double playhead = 0.0;
+    bool dragging = false;
 };

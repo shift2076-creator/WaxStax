@@ -1,4 +1,5 @@
 #include "LastFolder.h"
+#include "Player.h"
 #include "Synth.h"
 #include "Notation.h"
 #include "Tab.h"
@@ -54,6 +55,9 @@ static void testLoadMidi()
     CHECK (near (song.beatsPerBar, 3.0));
     CHECK (near (song.beatAt (0.25), 0.5));
     CHECK (near (song.beatAt (1.0), 1.5));
+
+    CHECK (near (song.secondsAt (0.5), 0.25));
+    CHECK (near (song.secondsAt (1.5), 1.0)); // in the slower part
 
     juce::MemoryInputStream rubbish ("not midi", 8, false);
     CHECK (loadMidi (rubbish, song).failed());
@@ -188,8 +192,27 @@ static void testLastFolder()
     CHECK (lastFolder (settings) == home);
 }
 
+static void testSeek()
+{
+    Song song;
+    song.lengthSeconds = 2.0;
+    Player player (song);
+
+    player.seek (1.0);
+    player.play(); // carries on from where the line was dragged
+    CHECK (near (player.seconds(), 1.0));
+
+    player.stop();
+    CHECK (near (player.seconds(), 0.0));
+
+    player.seek (5.0);
+    player.play(); // past the end starts over
+    CHECK (near (player.seconds(), 0.0));
+}
+
 int main()
 {
+    testSeek();
     const juce::ScopedJuceInitialiser_GUI juce; // settings need JUCE running
     testLastFolder();
     testNotation();
