@@ -1,10 +1,12 @@
 #pragma once
 
 #include <juce_gui_basics/juce_gui_basics.h>
+#include "StaffView.h"
 #include "Tab.h"
+#include "Views.h"
 
 // One lane per track on a shared timeline. Each lane shows a piano roll,
-// guitar tab, bass tab, or several of them stacked.
+// staff notation, guitar tab, bass tab, or several of them stacked.
 class PianoRoll final : public juce::Component
 {
 public:
@@ -15,7 +17,7 @@ public:
 
     explicit PianoRoll (const Song& songToShow) : song (songToShow) {}
 
-    // Call after the song is replaced: every lane starts as a piano roll.
+    // Call after the song is replaced: each lane opens by its track name.
     void songChanged()
     {
         lanes.assign (song.lanes.size(), {});
@@ -31,8 +33,16 @@ public:
         for (const auto& note : song.notes)
             lanes[(size_t) note.lane].notes.push_back (note);
 
-        for (auto& lane : lanes)
+        for (size_t i = 0; i < lanes.size(); ++i)
         {
+            auto& lane = lanes[i];
+            const auto drums = ! lane.notes.empty() && lane.notes.front().channel == 10;
+            lane.views = defaultViews (song.lanes[i], drums);
+
+            // Guitar and bass music is written an octave above how it sounds.
+            const auto fretted = lane.views.guitarTab || lane.views.bassTab;
+            lane.staff.layout (lane.notes, song.lanes[i].containsIgnoreCase ("piano"), fretted ? 12 : 0);
+
             lane.guitar = arrangeTab (lane.notes, guitarTuning);
             lane.bass = arrangeTab (lane.notes, bassTuning);
         }
@@ -59,9 +69,9 @@ public:
 
             lane.lowest = juce::jmax (0, lane.lowest - 1);
             lane.highest = juce::jmin (127, lane.highest + 1);
-            rows += lane.showRoll ? lane.highest - lane.lowest + 1 : 0;
-            fixed += laneGap + (lane.showGuitar ? tabHeight (guitarTuning) : 0)
-                   + (lane.showBass ? tabHeight (bassTuning) : 0);
+            rows += lane.views.roll ? lane.highest - lane.lowest + 1 : 0;
+            fixed += laneGap + (lane.views.staff ? lane.staff.height : 0) + (lane.views.guitarTab ? tabHeight (guitarTuning) : 0)
+                   + (lane.views.bassTab ? tabHeight (bassTuning) : 0);
         }
 
         // Shrink rows to show every lane at once, down to a readable minimum.
@@ -72,9 +82,9 @@ public:
         for (auto& lane : lanes)
         {
             lane.top = height;
-            lane.rollHeight = lane.showRoll ? (lane.highest - lane.lowest + 1) * rowHeight : 0;
-            const auto content = lane.rollHeight + (lane.showGuitar ? tabHeight (guitarTuning) : 0)
-                                 + (lane.showBass ? tabHeight (bassTuning) : 0);
+            lane.rollHeight = lane.views.roll ? (lane.highest - lane.lowest + 1) * rowHeight : 0;
+            const auto content = lane.rollHeight + (lane.views.staff ? lane.staff.height : 0) + (lane.views.guitarTab ? tabHeight (guitarTuning) : 0)
+                                 + (lane.views.bassTab ? tabHeight (bassTuning) : 0);
             lane.height = juce::jmax (minLaneHeight, content);
             height += lane.height + laneGap;
         }
@@ -101,7 +111,7 @@ public:
 
         for (const auto& lane : lanes)
         {
-            for (int pitch = lane.lowest; lane.showRoll && pitch <= lane.highest; ++pitch)
+            for (int pitch = lane.lowest; lane.views.roll && pitch <= lane.highest; ++pitch)
             {
                 if (juce::MidiMessage::isMidiNoteBlack (pitch))
                 {
@@ -140,7 +150,8 @@ private:
     {
         std::vector<Note> notes;
         std::vector<TabPosition> guitar, bass;
-        bool showRoll = true, showGuitar = false, showBass = false;
+        Views views;
+        StaffView staff;
         int lowest = 127, highest = 0, top = 0, height = 0, rollHeight = 0;
     };
 
@@ -161,13 +172,20 @@ private:
     void showViewMenu (size_t index)
     {
         const auto& lane = lanes[index];
-        const auto shown = (int) lane.showRoll + (int) lane.showGuitar + (int) lane.showBass;
+        const auto& views = lane.views;
+        const auto shown = (int) views.roll + (int) views.staff + (int) views.guitarTab + (int) views.bassTab;
 
         // The last view shown cannot be unticked.
         juce::PopupMenu menu;
-        menu.addItem (1, "Piano roll", ! (lane.showRoll && shown == 1), lane.showRoll);
-        menu.addItem (2, "Guitar tab", ! (lane.showGuitar && shown == 1), lane.showGuitar);
-        menu.addItem (3, "Bass tab", ! (lane.showBass && shown == 1), lane.showBass);
+        const auto add = [&menu, shown] (int id, const char* label, bool ticked)
+        {
+            menu.addItem (id, label, ! (ticked && shown == 1), ticked);
+        };
+
+        add (1, "Piano roll", views.roll);
+        add (2, "Sheet music", views.staff);
+        add (3, "Guitar tab", views.guitarTab);
+        add (4, "Bass tab", views.bassTab);
 
         menu.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (viewButtons[(int) index]),
                             [safe = juce::Component::SafePointer<PianoRoll> (this), index] (int choice)
@@ -175,10 +193,11 @@ private:
                                 if (safe == nullptr || choice == 0 || index >= safe->lanes.size())
                                     return;
 
-                                auto& chosen = safe->lanes[index];
-                                auto& flag = choice == 1 ? chosen.showRoll
-                                             : choice == 2 ? chosen.showGuitar
-                                                           : chosen.showBass;
+                                auto& chosen = safe->lanes[index].views;
+                                auto& flag = choice == 1 ? chosen.roll
+                                             : choice == 2 ? chosen.staff
+                                             : choice == 3 ? chosen.guitarTab
+                                                           : chosen.bassTab;
                                 flag = ! flag;
                                 safe->fit (safe->areaWidth, safe->areaHeight);
                             });
@@ -188,7 +207,7 @@ private:
     {
         int tabTop = lane.top;
 
-        if (lane.showRoll)
+        if (lane.views.roll)
         {
             g.setColour (colour);
 
@@ -200,13 +219,20 @@ private:
             tabTop += lane.rollHeight;
         }
 
-        if (lane.showGuitar)
+        if (lane.views.staff)
+        {
+            lane.staff.paint (g, lane.notes, tabTop, leftWidth, getWidth(), song.beatsPerBar,
+                              [this] (double beat) { return xFor (beat); }, colour);
+            tabTop += lane.staff.height;
+        }
+
+        if (lane.views.guitarTab)
         {
             paintTab (g, lane, lane.guitar, guitarTuning, tabTop, colour);
             tabTop += tabHeight (guitarTuning);
         }
 
-        if (lane.showBass)
+        if (lane.views.bassTab)
             paintTab (g, lane, lane.bass, bassTuning, tabTop, colour);
     }
 
@@ -288,7 +314,7 @@ private:
 
             g.setFont (juce::FontOptions (10.0f));
 
-            for (int pitch = lane.lowest; lane.showRoll && pitch <= lane.highest; ++pitch)
+            for (int pitch = lane.lowest; lane.views.roll && pitch <= lane.highest; ++pitch)
             {
                 const auto black = juce::MidiMessage::isMidiNoteBlack (pitch);
                 g.setColour (juce::Colour (black ? 0xff2b303a : 0xffd5d9e2));
@@ -305,13 +331,19 @@ private:
 
             auto tabTop = lane.top + lane.rollHeight;
 
-            if (lane.showGuitar)
+            if (lane.views.staff)
+            {
+                lane.staff.paintClefs (g, tabTop, left + headerWidth);
+                tabTop += lane.staff.height;
+            }
+
+            if (lane.views.guitarTab)
             {
                 paintStringNames (g, guitarTuning, tabTop);
                 tabTop += tabHeight (guitarTuning);
             }
 
-            if (lane.showBass)
+            if (lane.views.bassTab)
                 paintStringNames (g, bassTuning, tabTop);
         }
     }
