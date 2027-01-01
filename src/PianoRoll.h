@@ -7,7 +7,7 @@
 class PianoRoll final : public juce::Component
 {
 public:
-    static constexpr int headerWidth = 130;
+    static constexpr int headerWidth = 72;
     static constexpr int keyWidth = 44;
     static constexpr int leftWidth = headerWidth + keyWidth;
     static constexpr float pixelsPerBeat = 48.0f;
@@ -43,7 +43,7 @@ public:
         for (auto& lane : lanes)
         {
             lane.top = height;
-            lane.height = juce::jmax (24, (lane.highest - lane.lowest + 1) * rowHeight);
+            lane.height = juce::jmax (40, (lane.highest - lane.lowest + 1) * rowHeight);
             height += lane.height + laneGap;
         }
 
@@ -134,15 +134,16 @@ private:
             g.fillRect (left, lane.top, headerWidth, lane.height);
 
             g.setColour (colourFor ((int) i));
-            g.fillRoundedRectangle ((float) left + 10.0f, (float) lane.top + 8.0f, 10.0f, 10.0f, 3.0f);
+            g.fillRoundedRectangle ((float) left + 6.0f, (float) lane.top + 9.0f, 8.0f, 8.0f, 2.0f);
 
+            // Name and type stacked, to keep the column narrow.
             g.setColour (juce::Colour (0xffe8eaf0));
-            g.setFont (juce::FontOptions (14.0f, juce::Font::bold));
-            g.drawText (song.lanes[i], left + 26, lane.top + 4, headerWidth - 62, 18, juce::Justification::centredLeft);
+            g.setFont (juce::FontOptions (13.0f, juce::Font::bold));
+            g.drawText (song.lanes[i], left + 18, lane.top + 4, headerWidth - 20, 18, juce::Justification::centredLeft);
 
             g.setColour (juce::Colour (0xffa7adba));
             g.setFont (juce::FontOptions (11.0f, juce::Font::bold));
-            g.drawText ("MIDI", left + headerWidth - 42, lane.top + 4, 34, 18, juce::Justification::centredRight);
+            g.drawText ("MIDI", left + 18, lane.top + 22, headerWidth - 20, 14, juce::Justification::centredLeft);
 
             g.setFont (juce::FontOptions (10.0f));
 
